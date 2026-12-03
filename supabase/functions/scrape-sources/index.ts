@@ -813,14 +813,32 @@ serve(async (req) => {
           notes.push('MAPBOX_TOKEN secret not set — skipped geocode (set via supabase secrets)')
         } else {
           try {
-            const q = encodeURIComponent(`${address}, Portland, OR`)
-            const geoRes = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${q}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1&proximity=-122.6784,45.5051`, {
+            const plain = `${address}, Portland, OR`
+            const q = encodeURIComponent(plain)
+            // types=address,poi, and then the house number has to come back
+            // unchanged. Without both, a street Mapbox cannot place is
+            // answered with the centroid of the city, and the venue is pinned
+            // downtown on top of every other venue that failed the same way.
+            // That is what migration 136 had to undo.
+            const geoRes = await fetch(`https://api.mapbox.com/geocoding/v5/mapbox.places/${q}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1&types=address,poi&proximity=-122.6784,45.5051`, {
               signal: AbortSignal.timeout(PAGE_TIMEOUT_MS),
             })
             const geo = await geoRes.json()
-            const center = geo?.features?.[0]?.center
+            const feature = geo?.features?.[0]
+            const center = feature?.center
             if (Array.isArray(center) && center.length === 2) {
-              location_lng = center[0]; location_lat = center[1]
+              const [lng, lat] = center
+              const inRegion = lat > 41.9 && lat < 46.4 && lng > -124.6 && lng < -116.4
+              const precise = (feature.place_type ?? []).some((t: string) => t === 'address' || t.startsWith('poi'))
+              const wantNumber = plain.trim().match(/^(\d+)\b/)?.[1]
+              // No house number in the address means nothing to verify
+              // against, and a bare street name geocodes to that street's
+              // centroid. Leave the venue unpinned rather than guess.
+              if (inRegion && precise && wantNumber && String(feature.address ?? '') === wantNumber) {
+                location_lng = lng; location_lat = lat
+              } else {
+                notes.push(`geocode rejected (${feature.place_name ?? 'no match'}) — venue left without a map pin`)
+              }
             }
           } catch { notes.push('geocode failed') }
         }

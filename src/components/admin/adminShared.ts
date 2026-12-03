@@ -161,13 +161,55 @@ export async function geocodeAddress(address: string, cityHint?: string | null):
   }
   const query = encodeURIComponent(q)
   const proximity = cityLike ? '' : '&proximity=-122.6784,45.5051'
-  const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${query}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1${proximity}`
+  // types=address,poi keeps Mapbox from answering a failed street lookup with
+  // the PLACE feature for the city. Without it fifteen venues were written to
+  // 45.515197,-122.678367 — the centroid of "Portland, Oregon" — and the map
+  // sheet looked frozen, because the camera eased to the same point for every
+  // one of them. See migration 136.
+  const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${query}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1&types=address,poi${proximity}`
   const res = await fetch(url)
   const data = await res.json()
   const feature = data.features?.[0]
   if (!feature) return null
   const [lng, lat] = feature.geometry.coordinates
+  if (!acceptGeocode(feature, q, lat, lng)) {
+    console.warn(`[geocode] rejected "${feature.place_name}" for "${q}" — no confident match`)
+    return null
+  }
   return { lat, lng }
+}
+
+// Oregon plus south-west Washington: the area Plaster actually covers. A hit
+// outside it is a different Portland, not a bad pin — "Portland, OR" with an
+// address filter resolves to Portland Avenue in Riverside, California.
+const SERVICE_AREA = { minLat: 41.9, maxLat: 46.4, minLng: -124.6, maxLng: -116.4 }
+
+// Mapbox will answer almost anything. A NAME-only query ("Laurelhurst Park,
+// Portland, Oregon") comes back as an unrelated street — this token has no POI
+// access — and it scores relevance 0.99, so no confidence threshold catches it.
+// The one trustworthy signal is `feature.address`: the house number Mapbox
+// actually matched. Demand it back, unchanged.
+function acceptGeocode(feature: any, query: string, lat: number, lng: number): boolean {
+  if (lat < SERVICE_AREA.minLat || lat > SERVICE_AREA.maxLat) return false
+  if (lng < SERVICE_AREA.minLng || lng > SERVICE_AREA.maxLng) return false
+  if (!(feature.place_type ?? []).some((t: string) => t === 'address' || t.startsWith('poi'))) return false
+
+  const wantNumber = query.trim().match(/^(\d+)\b/)?.[1]
+  if (wantNumber) return String(feature.address ?? '') === wantNumber
+
+  // No house number to verify against. An intersection is still checkable —
+  // both street names have to come back — and anything else is a guess we
+  // decline to make. A venue with no point is dropped from the map, which
+  // beats a venue pinned confidently on the wrong street.
+  const cross = query.match(/^(.+?)\s*(?:&|\band\b)\s*(.+?),/i)
+  if (cross) {
+    const place = String(feature.place_name ?? '').toLowerCase()
+    const bare = (s: string) => s.toLowerCase().replace(/\b(n|s|e|w|ne|nw|se|sw|st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|way|ct|court|pl|place)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim()
+    return bare(cross[1]).length > 0 && bare(cross[2]).length > 0 &&
+           bare(cross[1]).split(' ').every(w => place.includes(w)) &&
+           bare(cross[2]).split(' ').every(w => place.includes(w))
+  }
+  return false
 }
 
 // ── Recurrence helpers ───────────────────────────────────────
