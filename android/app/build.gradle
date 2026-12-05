@@ -15,7 +15,7 @@ android {
         applicationId "com.plaster.the.wall.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 3
+        versionCode 4
         versionName "1.1.11"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -36,7 +36,12 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            // R8 on: Play flagged DEX obfuscation at 1% with a Feb 2027
+            // deadline. Keep rules that a Capacitor app needs live in
+            // proguard-rules.pro — read that before touching this.
+            // shrinkResources deliberately left off: the web bundle lives in
+            // assets/, not res/, so it buys little and adds a failure mode.
+            minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
