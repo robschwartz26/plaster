@@ -84,6 +84,13 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
+  /* Pinch-zoom and double-tap-zoom off; one-finger panning untouched. This is the
+     declarative form of a document-level non-passive touchmove listener we used to
+     carry in main.tsx — same effect, no JS on the scroll path. The poster grid's
+     pinch-to-change-columns is unaffected: touch-action governs what the BROWSER
+     does with a gesture, not whether touch events fire, so the grid's own handler
+     still sees every touch. See PlasterBridgeViewController for why this matters. */
+  touch-action: pan-x pan-y;
   background: #0a0a0a;
   background: var(--bg);
   color: var(--fg);

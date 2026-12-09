@@ -4,6 +4,13 @@ const config: CapacitorConfig = {
   appId: 'com.plaster.the.wall.app',
   appName: 'plaster',
   webDir: 'dist',
+  // Already the default, stated anyway: the wall owns pinch (it changes column
+  // count) and a WebView-level zoom makes the app unusable -- BottomNav is an
+  // in-flow element, so above scale 1 it falls outside the visual viewport.
+  // On Android this is genuinely preventive (Bridge.java -> setBuiltInZoomControls
+  // false at setup). On iOS it only installs a delegate that reacts once zooming
+  // has already started, which is why PlasterBridgeViewController exists.
+  zoomEnabled: false,
   ios: {
     contentInset: 'never',
     allowsInlineMediaPlayback: true,

@@ -1,5 +1,44 @@
 import UIKit
+import WebKit
 import Capacitor
+
+/// Makes WebView zoom impossible rather than merely discouraged.
+///
+/// Capacitor's own guard is REACTIVE. With `zoomEnabled` false -- the default --
+/// CAPBridgeViewController installs a scroll-view delegate whose entire body is
+///
+///     scrollViewWillBeginZooming { scrollView.pinchGestureRecognizer?.isEnabled = false }
+///
+/// which runs only once a native zoom has already begun. It never restores
+/// `zoomScale` and never re-enables the recogniser, so a single stray two-finger
+/// gesture leaves the page permanently scaled with no way to pinch back. The only
+/// cure was force-quitting the app.
+///
+/// It did not look like a zoom bug from the outside. BottomNav is an in-flow flex
+/// child at the foot of a full-height column, so above scale 1 it sits below the
+/// visual viewport: the wall still scrolled, chips still responded, posters still
+/// opened on a double tap -- and the nav was simply unreachable, while panels
+/// rendered "blank" because their content laid out off-screen. Every poster
+/// carries its own sampled conic-gradient backdrop, so the page also re-rasterised
+/// at the new scale and turned choppy.
+///
+/// Android never had this: Bridge.java calls setBuiltInZoomControls(false) and
+/// setDisplayZoomControls(false) at setup, before anything can zoom.
+///
+/// Pinning the scroll view's zoom range to exactly 1 means zooming can never
+/// begin, so Capacitor's delegate is never called and there is no half-zoomed
+/// state to recover from. Applied at web-view construction, before content loads.
+class PlasterBridgeViewController: CAPBridgeViewController {
+    override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
+        let webView = super.webView(with: frame, configuration: configuration)
+        let scrollView = webView.scrollView
+        scrollView.minimumZoomScale = 1.0
+        scrollView.maximumZoomScale = 1.0
+        scrollView.bouncesZoom = false
+        scrollView.pinchGestureRecognizer?.isEnabled = false
+        return webView
+    }
+}
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {

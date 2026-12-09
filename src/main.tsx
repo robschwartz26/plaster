@@ -22,17 +22,23 @@ if (Capacitor.isNativePlatform()) {
   CapacitorUpdater.notifyAppReady().catch(() => { /* web / plugin absent */ })
 }
 
-// Block native browser pinch-zoom everywhere except the poster grid,
-// which manages its own non-passive pinch listener with preventDefault.
-// The grid's listener fires first (it's on a child element), so this
-// document-level handler only catches touches on the nav, header, etc.
-document.addEventListener(
-  'touchmove',
-  (e) => {
-    if (e.touches.length >= 2) e.preventDefault()
-  },
-  { passive: false },
-)
+// Zoom is blocked declaratively (touch-action in index.css) and, on native iOS,
+// structurally (PlasterBridgeViewController pins the scroll view's zoom range to
+// 1). The listeners below are a belt for one case neither covers: Safari on
+// plasterthewall.com, where there is no native layer to configure and older
+// WebKit honours `gesturestart` but not touch-action's pinch rules.
+//
+// These are WebKit-proprietary and fire only during an actual pinch, so they cost
+// nothing the rest of the time -- unlike the non-passive document touchmove
+// listener they replace, which the browser had to consult before every scroll.
+//
+// Deliberately NOT hooked on touchstart: preventDefault there suppresses the
+// synthesized click for the whole sequence, so anyone holding the phone with a
+// thumb resting on the glass would find every tap dead -- the same symptom this
+// is meant to cure.
+const blockPinch = (e: Event) => e.preventDefault()
+document.addEventListener('gesturestart', blockPinch)
+document.addEventListener('gesturechange', blockPinch)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
