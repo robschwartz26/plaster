@@ -285,6 +285,31 @@ export function SettingsPanel({ open, onClose }: Props) {
 
       <div style={{ height: 24 }} />
 
+      {/* Sign out lives here as well as on the profile, because the profile is
+          the one screen that can fail to render. Delete an account from another
+          device and this app is left holding a session for a user that no longer
+          exists: YouScreen has nothing to draw, and since it owned the only sign
+          out button in the app, there was no way back to the sign-in screen
+          short of deleting and reinstalling. Settings always renders -- it needs
+          nothing but the session -- so the escape hatch belongs here too. */}
+      <button
+        onClick={async () => { await signOut(); onClose() }}
+        style={{
+          display: 'block', width: '100%', textAlign: 'left',
+          background: 'none', border: 'none', borderTop: '1px solid var(--fg-08)',
+          padding: '16px 0', cursor: 'pointer',
+        }}
+      >
+        <p style={{ margin: 0, fontFamily: '"Space Grotesk", sans-serif', fontSize: 14, fontWeight: 600, color: 'var(--fg)' }}>
+          Sign out
+        </p>
+        <p style={{ margin: '2px 0 0', fontFamily: '"Space Grotesk", sans-serif', fontSize: 12, color: 'var(--fg-55)' }}>
+          You'll need your email and password to get back in
+        </p>
+      </button>
+
+      <div style={{ height: 24 }} />
+
       <p style={{ margin: '0 0 8px', fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--fg-40)' }}>
         About
       </p>

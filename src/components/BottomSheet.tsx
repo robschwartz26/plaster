@@ -127,9 +127,16 @@ export function BottomSheet({ open, onClose, title, children, height, backdropOp
           </button>
         </div>
 
-        {/* Content */}
-        <div style={{ flex: 1, position: 'relative', minHeight: 0 }}>
-          <div ref={scrollRef} onScroll={updateThumb} style={{ height: '100%', overflowY: 'auto', padding: '12px 16px 16px' }}>
+        {/* Content.
+            The scroller is a FLEX ITEM (flex:1 + minHeight:0), not a child with
+            height:100%. A percentage height needs a definite containing block,
+            and this panel's height is auto-capped-at-85vh, so 100% resolved to
+            the content's own height: the scroller grew to 701px inside a 511px
+            parent and overflowed the sheet instead of scrolling. Settings was
+            the first sheet whose content outgrew 85vh, which is why Delete
+            account became unreachable while every shorter sheet looked fine. */}
+        <div style={{ flex: 1, position: 'relative', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div ref={scrollRef} onScroll={updateThumb} style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '12px 16px 16px' }}>
             {renderChildren ? children : null}
           </div>
           {thumb && (
