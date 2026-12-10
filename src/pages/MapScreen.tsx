@@ -887,7 +887,58 @@ export function MapScreen() {
   // from the sheet's scroll, rAF-throttled — a scroll fires far faster than a
   // camera move is worth recomputing, and getBoundingClientRect forces layout.
   const scrollTickRef = useRef(false)
+  // ── The camera follows the user, not the code ─────────────────────────────
+  // Every jump this sheet has produced came from the same shape: something
+  // scrolled the list programmatically -- selecting a venue, restoring a
+  // position, entering the loop, the normaliser itself -- the scroll handler
+  // woke up, read whichever row happened to be under the top edge, and flew
+  // there. The venue was never chosen by anybody.
+  //
+  // So the handler now asks one question before it moves the map: did a finger
+  // cause this? Arming takes a real drag, not a touch: a tap on a row is a
+  // pointerdown on this same scroller, and treating that as scrolling would put
+  // the bug straight back. Six pixels of movement is the line.
+  //
+  // Disarming is on an idle timer rather than pointerup, because iOS momentum
+  // keeps the list moving — and the camera following — long after the finger
+  // has gone.
+  //
+  // The HIGHLIGHT is deliberately left outside this gate. Which row is ringed
+  // should always describe what is actually at the top of the sheet, however it
+  // got there. Only the camera is expensive to be wrong about.
+  const userScrollRef = useRef(false)
+  const scrollStartYRef = useRef(0)
+  const scrollIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  function onScrollerPointerDown(e: React.PointerEvent) {
+    scrollStartYRef.current = e.clientY
+  }
+  function onScrollerPointerMove(e: React.PointerEvent) {
+    if (!userScrollRef.current && Math.abs(e.clientY - scrollStartYRef.current) > 6) {
+      userScrollRef.current = true
+    }
+  }
+  // Touch events as well as pointer events, because iOS is not reliable here:
+  // once a touch turns into a scroll, Safari can fire pointercancel and stop
+  // delivering pointermove to the element entirely. Arming would then never
+  // happen on a phone and the camera would simply stop following the list --
+  // a quieter failure than the jump, and easier to miss.
+  function onScrollerTouchStart(e: React.TouchEvent) {
+    scrollStartYRef.current = e.touches[0]?.clientY ?? 0
+  }
+  function onScrollerTouchMove(e: React.TouchEvent) {
+    const y = e.touches[0]?.clientY
+    if (y != null && !userScrollRef.current && Math.abs(y - scrollStartYRef.current) > 6) {
+      userScrollRef.current = true
+    }
+  }
+  function armUserScroll() { userScrollRef.current = true }
+
   function onSheetScroll() {
+    // Any scroll at all restarts the idle countdown, so momentum keeps the gate
+    // open until the list has genuinely come to rest.
+    if (scrollIdleRef.current) clearTimeout(scrollIdleRef.current)
+    scrollIdleRef.current = setTimeout(() => { userScrollRef.current = false }, 260)
     if (scrollTickRef.current) return
     scrollTickRef.current = true
     requestAnimationFrame(() => {
@@ -916,8 +967,9 @@ export function MapScreen() {
           activeVenueIdRef.current = id
           setActiveVenueId(id)
           const v = venues.find(x => x.id === id)
-          // Only move for a venue we can actually point at.
-          if (v?.location_lat != null && v?.location_lng != null) flyToVenue(v)
+          // Only move for a venue we can actually point at, and only when a
+          // finger put this row here.
+          if (userScrollRef.current && v?.location_lat != null && v?.location_lng != null) flyToVenue(v)
           return
         }
       }
@@ -928,7 +980,17 @@ export function MapScreen() {
     debugLog('[selectVenue]', venue.name)
     setSelectedVenue(venue)
     flyToVenue(venue)
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
+    // The sheet is NOT scrolled here. It used to be -- `scrollTop = 0` -- and
+    // that was the random-jump bug: this runs synchronously during the tap,
+    // before React has re-rendered the list, so it scrolled the OUTGOING
+    // venue's content while activeVenueIdRef still named the OUTGOING venue.
+    // The scroll event that followed found the loop normaliser, got teleported
+    // a copy forward, read whichever row happened to land under the top edge,
+    // and flew the camera there. Tapping a venue in Portland could leave you
+    // looking at Silverton, fifty miles south.
+    //
+    // Scrolling belongs to the effect below, which runs AFTER the re-render,
+    // when the rows on screen are the ones the user just chose.
   }
 
   // Measure one copy against the sheet and arm the loop. The observer carries
@@ -991,13 +1053,37 @@ export function MapScreen() {
     scrollRef.current.scrollTop += copyHRef.current
   }, [looping])
 
-  // Scroll panel to top whenever selected venue changes — unless a restore is
-  // pending, which is about to scroll it somewhere specific.
+  // Scroll the sheet back to the newly selected venue whenever it changes —
+  // unless a restore is pending, which is about to scroll somewhere specific.
+  //
+  // The id is claimed BEFORE the scroll, not after. onSheetScroll bails when the
+  // row under the top edge is already the active one, so claiming first makes
+  // the scroll this causes a no-op in the camera path. Claiming afterwards
+  // leaves a window in which the handler can fire against the old value and fly
+  // somewhere nobody asked for.
+  //
+  // And the target is the START OF THE MIDDLE COPY, not 0. In a looping list 0
+  // is not a position you can hold: the normaliser at the top of onSheetScroll
+  // treats anything below half a copy as out of bounds and teleports it forward.
+  // Landing where we mean to land means no teleport, and no teleport means no
+  // chance of reading a row we did not choose.
   useEffect(() => {
     if (pendingRowRef.current) return
-    if (scrollRef.current) scrollRef.current.scrollTop = 0
     activeVenueIdRef.current = selectedVenue?.id ?? null
     setActiveVenueId(selectedVenue?.id ?? null)
+    const sc = scrollRef.current
+    if (!sc) return
+    // Scroll to the venue's own ROW, found in the DOM, rather than to a numeric
+    // offset. copyHRef holds the copy height measured BEFORE this venue was
+    // selected; the new list has different contents and a different height, so
+    // that number lands somewhere arbitrary. A row knows where it is.
+    const scTop = sc.getBoundingClientRect().top
+    const want = selectedVenue?.id
+    const matches = want
+      ? [...sc.querySelectorAll<HTMLElement>('[data-venue-row]')].filter(r => r.dataset.venueRow === want)
+      : []
+    const row = matches.length === 3 ? matches[1] : matches[0]
+    sc.scrollTop = row ? sc.scrollTop + (row.getBoundingClientRect().top - scTop) : 0
   }, [selectedVenue?.id])
 
   const selectedVenueEvents = selectedVenue ? (eventsByVenue[selectedVenue.id] ?? []) : []
@@ -1268,6 +1354,11 @@ export function MapScreen() {
           <div
             ref={scrollRef}
             onScroll={onSheetScroll}
+            onPointerDown={onScrollerPointerDown}
+            onPointerMove={onScrollerPointerMove}
+            onTouchStart={onScrollerTouchStart}
+            onTouchMove={onScrollerTouchMove}
+            onWheel={armUserScroll}
             style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}
           >
             {searchOpen && searchQuery.trim() !== '' ? (
