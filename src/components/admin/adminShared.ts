@@ -143,7 +143,67 @@ export type { RecurrenceFrequency, OrdinalKey, PlannedDate } from '@/lib/recurre
 // ignored — it is not a city. A city ('Silverton', 'Bend', 'Vancouver WA') is
 // appended and the Portland proximity bias is dropped, so an out-of-town venue
 // lands on the map where it actually is instead of 45 miles away.
+// A point typed by a human, in either of the two forms a map gives you when you
+// right-click a spot:
+//
+//   decimal   45.5275, -122.6414
+//   DMS       45°31'39.0\"N 122°38'29.1\"W
+//
+// Some venues have no address to geocode. A farmers market is "Sandy Blvd
+// between 24th and 28th"; a street fair is four blocks; a park event is a field.
+// The guard below rightly refuses to guess at those, which leaves them off the
+// map entirely -- and a market with no pin is no use to someone deciding where
+// to go on Saturday.
+//
+// Coordinates are the way out, and they are better than anything a geocoder
+// could return: whoever typed them has already looked at a map, which is
+// precisely the step Mapbox cannot do. So they are taken as given, checked only
+// for being inside the service area in case of a typo or a swapped sign.
+//
+// Accepts the degree, prime and quote characters a copy-paste actually carries
+// (° ' ' ′ " " ″), because the ones Google Maps hands you are not the ones on a
+// keyboard.
+function parseCoordinates(raw: string): { lat: number; lng: number } | null {
+  const t = raw.trim()
+
+  // DMS: 45°31'39.0"N 122°38'29.1"W  (comma, slash or whitespace between)
+  const D = String.raw`(\d{1,3})\s*°\s*(\d{1,2})\s*['\u2018\u2019\u2032]\s*([\d.]+)\s*["\u201C\u201D\u2033]?\s*([NSEW])`
+  const dms = t.match(new RegExp(`^${D}[\\s,/]+${D}$`, 'i'))
+  if (dms) {
+    const toDeg = (d: string, m: string, sec: string, hemi: string) => {
+      const v = Number(d) + Number(m) / 60 + Number(sec) / 3600
+      return /[SW]/i.test(hemi) ? -v : v
+    }
+    const a = toDeg(dms[1], dms[2], dms[3], dms[4])
+    const b = toDeg(dms[5], dms[6], dms[7], dms[8])
+    // Either order: whichever carries N/S is the latitude.
+    const lat = /[NS]/i.test(dms[4]) ? a : b
+    const lng = /[NS]/i.test(dms[4]) ? b : a
+    return inServiceArea(lat, lng) ? { lat, lng } : null
+  }
+
+  // Decimal: 45.5275, -122.6414
+  const dec = t.match(/^(-?\d{1,3}(?:\.\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:\.\d+)?)$/)
+  if (dec) {
+    const lat = Number(dec[1]), lng = Number(dec[2])
+    return inServiceArea(lat, lng) ? { lat, lng } : null
+  }
+  return null
+}
+
+function inServiceArea(lat: number, lng: number): boolean {
+  return lat >= SERVICE_AREA.minLat && lat <= SERVICE_AREA.maxLat
+      && lng >= SERVICE_AREA.minLng && lng <= SERVICE_AREA.maxLng
+}
+
 export async function geocodeAddress(address: string, cityHint?: string | null): Promise<{ lat: number; lng: number } | null> {
+  // Before anything else: if this is already a point, it needs no geocoding and
+  // no second-guessing.
+  const typed = parseCoordinates(address)
+  if (typed) {
+    console.log(`[geocode] coordinates given directly: ${typed.lat}, ${typed.lng}`)
+    return typed
+  }
   if (!MAPBOX_TOKEN) {
     console.warn('VITE_MAPBOX_TOKEN not set — skipping geocoding')
     return null

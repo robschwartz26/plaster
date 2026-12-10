@@ -86,7 +86,7 @@ export function VenueForm({ onVenueAdded, initial, onCreated }: {
       <div style={fieldStyle}>
         <label style={labelStyle}>Address</label>
         <input style={inputStyle} value={form.address} onChange={set('address')} placeholder="2845 SE Stark St" />
-        <p style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, color: 'var(--fg-30)', marginTop: 4 }}>Auto-geocoded to lat/lng via Mapbox</p>
+        <p style={{ fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, color: 'var(--fg-30)', marginTop: 4 }}>Auto-geocoded via Mapbox. No street address? Paste coordinates instead — 45.5275, -122.6414 or 45°31′39.0″N 122°38′29.1″W — and they are used as given.</p>
       </div>
       <div style={fieldStyle}>
         <label style={labelStyle}>Hours</label>
