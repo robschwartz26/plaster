@@ -492,6 +492,93 @@ export function MapScreen() {
   const mapLoadedRef = useRef(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  // ── Sheet: swipe down to dismiss ──────────────────────────────────────────
+  // Tapping the map already closes it. A sheet that slid up should also slide
+  // back, and on a phone the thumb is nowhere near the map.
+  //
+  // The drag arms from the GRAB HANDLE, not from anywhere on the sheet. The
+  // obvious alternative -- arm whenever the list is scrolled to the top -- is
+  // impossible here: this list loops, and onSheetScroll deliberately parks the
+  // scroll position in the middle of three copies so it can wrap seamlessly. It
+  // is never at scrollTop 0, so that guard would never fire. (Measured: 4511px
+  // with the sheet freshly opened.)
+  //
+  // Dragging by the handle is also the gesture people already have for a sheet,
+  // and it leaves every downward swipe over the list meaning what it looks like
+  // it means: scroll the list.
+  const [dragY, setDragY] = useState(0)
+  // `dragging` is state, not the ref, because the transition below is decided
+  // during render and a ref read there is invisible to the compiler.
+  const [dragging, setDragging] = useState(false)
+  const dragRef = useRef<{ startY: number; active: boolean }>({ startY: 0, active: false })
+
+  function closeSheet() {
+    setSelectedVenue(null)
+    setSearchOpen(false)
+    setSearchQuery('')
+  }
+
+  function onSheetPointerDown(e: React.PointerEvent) {
+    dragRef.current = { startY: e.clientY, active: true }
+    setDragging(true)
+    ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
+  }
+  function onSheetPointerMove(e: React.PointerEvent) {
+    if (!dragRef.current.active) return
+    const dy = e.clientY - dragRef.current.startY
+    // Downward only. An upward drag is the user wanting the list, not the panel.
+    if (dy > 0) setDragY(dy)
+  }
+  function onSheetPointerUp() {
+    if (!dragRef.current.active) return
+    dragRef.current.active = false
+    setDragging(false)
+    // Roughly a fifth of the sheet. Short enough to feel willing, long enough
+    // that a clumsy scroll that starts at the top does not dismiss it.
+    const threshold = (window.innerHeight * 0.4) * 0.22
+    if (dragY > threshold) closeSheet()
+    setDragY(0)
+  }
+
+  // ── Sheet: "there is more below" ──────────────────────────────────────────
+  // NOT a scrollbar. A thumb makes two claims -- here is your position, and here
+  // is how much is left -- and this list can honour neither: it loops, and
+  // onSheetScroll parks the scroll position in the middle of three copies so it
+  // can wrap seamlessly. A thumb would creep downward, SNAP back on every wrap,
+  // and promise an end that never arrives.
+  //
+  // A fade at the bottom edge makes the one claim that is true, and stays true
+  // forever in a list with no end: there is more below. It needs no measuring
+  // and no state, so it cannot drift out of step with the content either.
+
+  // ── Event rows: one tap selects, two opens ────────────────────────────────
+  // A single tap used to leave the map entirely for the wall, which made the
+  // list feel like a trapdoor. Now one tap does what tapping the map dot does --
+  // fly there, lift the venue to the top of the list, ring it -- and a second
+  // tap within the usual double-tap window opens the poster.
+  //
+  // The first tap acts IMMEDIATELY rather than waiting to find out whether a
+  // second is coming. Waiting would cost every single tap a 300ms stall for the
+  // sake of the rarer gesture, and selecting first is no loss: you watch it
+  // settle, then it opens.
+  //
+  // The window is measured from the EVENT's own timeStamp rather than
+  // Date.now(): the clock is an impure call the compiler cannot place (it
+  // cannot tell this function only ever runs from a handler), and the event
+  // already carries the moment it happened.
+  const lastTapRef = useRef<{ id: string; at: number }>({ id: '', at: 0 })
+  function onEventRowTap(e: React.MouseEvent, venue: DbVenue, eventId: string) {
+    const now = e.timeStamp
+    const prev = lastTapRef.current
+    if (prev.id === eventId && now - prev.at < 320) {
+      lastTapRef.current = { id: '', at: 0 }
+      navigate('/', { state: { openEventId: eventId } })
+      return
+    }
+    lastTapRef.current = { id: eventId, at: now }
+    selectVenue(venue)
+  }
+
   // ── Debug overlay ─────────────────────────────────────────────────────────
   const [debugLogs, setDebugLogs] = useState<string[]>([])
   const [debugOpen, setDebugOpen] = useState(true)
@@ -1139,19 +1226,50 @@ export function MapScreen() {
             background: 'var(--bg)',
             borderRadius: '12px 0 0 0',
             display: 'flex', flexDirection: 'column',
-            transform: (selectedVenue || (searchOpen && searchQuery.trim() !== '')) ? 'translateY(0)' : 'translateY(100%)',
-            transition: 'transform 0.35s cubic-bezier(0.4,0,0.2,1)',
+            transform: (selectedVenue || (searchOpen && searchQuery.trim() !== ''))
+              ? `translateY(${dragY}px)`
+              : 'translateY(100%)',
+            // No transition WHILE dragging: the finger is the animation, and a
+            // 350ms ease would lag behind it. It comes back for the release, so
+            // a cancelled drag springs home and a dismissal slides out.
+            transition: dragging ? 'none' : 'transform 0.35s cubic-bezier(0.4,0,0.2,1)',
             overflow: 'hidden',
             boxShadow: '-4px -4px 24px rgba(0,0,0,0.35)',
+            touchAction: 'pan-y',
           }}
         >
-          {/* Decorative indicator bar */}
-          <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 8, paddingBottom: 2, flexShrink: 0 }}>
-            <div style={{ width: 36, height: 3, borderRadius: 1.5, background: 'var(--fg-18)' }} />
+          {/* Grab handle. Pull it down to dismiss. The padding is the hit area --
+              a 3px hairline is not something a thumb can find, so the whole
+              strip above the list is draggable and the bar is only the hint. */}
+          <div
+            onPointerDown={onSheetPointerDown}
+            onPointerMove={onSheetPointerMove}
+            onPointerUp={onSheetPointerUp}
+            onPointerCancel={onSheetPointerUp}
+            style={{
+              display: 'flex', justifyContent: 'center', alignItems: 'center',
+              // ~34px of grabbable strip. The 44px Apple asks for would eat the
+              // first row of a sheet that is only 40vh tall; this is the most
+              // that can be given without the list losing a venue.
+              paddingTop: 15, paddingBottom: 14, flexShrink: 0,
+              cursor: 'grab', touchAction: 'none',
+            }}
+          >
+            <div style={{ width: 40, height: 4, borderRadius: 2, background: 'var(--fg-30)' }} />
           </div>
 
           {/* Scrollable content */}
-          <div ref={scrollRef} onScroll={onSheetScroll} style={{ flex: 1, overflowY: 'auto' }}>
+          <div style={{ flex: 1, position: 'relative', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div aria-hidden style={{
+            position: 'absolute', left: 0, right: 0, bottom: 0, height: 28,
+            background: 'linear-gradient(to top, var(--bg), transparent)',
+            pointerEvents: 'none', zIndex: 2,
+          }} />
+          <div
+            ref={scrollRef}
+            onScroll={onSheetScroll}
+            style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}
+          >
             {searchOpen && searchQuery.trim() !== '' ? (
               <>
                 <div style={{ padding: '8px 16px 10px' }}>
@@ -1212,7 +1330,7 @@ export function MapScreen() {
                         const timeStr = new Date(ev.starts_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
                         const bg = catGradient(ev.category)
                         return (
-                          <button key={ev.id} onClick={() => navigate('/', { state: { openEventId: ev.id } })}
+                          <button key={ev.id} onClick={e => onEventRowTap(e, selectedVenue, ev.id)}
                             data-venue-row={selectedVenue.id}
                             style={rowStyle(i === 0, activeVenueId === selectedVenue.id)}
                           >
@@ -1245,7 +1363,7 @@ export function MapScreen() {
                             const timeStr = new Date(ev.starts_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
                             const bg = catGradient(ev.category)
                             return (
-                              <button key={ev.id} onClick={() => navigate('/', { state: { openEventId: ev.id } })}
+                              <button key={ev.id} onClick={e => onEventRowTap(e, venue, ev.id)}
                                 data-venue-row={venue.id}
                                 style={rowStyle(i === 0, activeVenueId === venue.id)}
                               >
@@ -1266,6 +1384,7 @@ export function MapScreen() {
                 ))}
               </>
             ) : null}
+          </div>
           </div>
         </div>
 
