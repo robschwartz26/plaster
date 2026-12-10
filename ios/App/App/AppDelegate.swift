@@ -23,96 +23,16 @@ class PlasterBridgeViewController: CAPBridgeViewController {
         return webView
     }
 
-#if DEBUG
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in self?.stress(0) }
-    }
-
-    private func stress(_ iter: Int) {
-        guard iter < 12 else { NSLog("[STRESS] DONE"); return }
-        guard let wv = self.webView else { NSLog("[STRESS] iter=\(iter) webView NIL"); return }
-        let js = """
-        const sleep = ms => new Promise(r => setTimeout(r, ms));
-        const count = () => ({ imgs: document.images.length, nodes: document.getElementsByTagName('*').length });
-        const fps = async (ms) => {
-          let n = 0, stop = false; const t0 = performance.now();
-          const tick = () => { n++; if (!stop) requestAnimationFrame(tick); };
-          requestAnimationFrame(tick); await sleep(ms); stop = true;
-          return Math.round(n / ((performance.now() - t0) / 1000));
-        };
-        const lag = async () => {
-          let worst = 0;
-          for (let i = 0; i < 20; i++) {
-            const t0 = performance.now();
-            await new Promise(r => setTimeout(r, 0));
-            worst = Math.max(worst, performance.now() - t0);
-          }
-          return Math.round(worst);
-        };
-        const navLatency = async (target) => {
-          const el = document.querySelector('[data-tour="nav-' + target + '"]');
-          if (!el) return -1;
-          const from = location.pathname;
-          const t0 = performance.now();
-          el.click();
-          for (let i = 0; i < 240; i++) {
-            await sleep(25);
-            if (location.pathname !== from) return Math.round(performance.now() - t0);
-          }
-          return -2;
-        };
-        const navReach = () => {
-          let bad = [];
-          document.querySelectorAll('[data-tour^="nav-"]').forEach(el => {
-            const r = el.getBoundingClientRect();
-            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-            if (!(hit && (el === hit || el.contains(hit)))) bad.push(el.getAttribute('data-tour'));
-          });
-          return bad;
-        };
-        const rep = {};
-        if (location.pathname !== '/') { const w = document.querySelector('[data-tour="nav-/"]'); if (w) { w.click(); await sleep(1200); } }
-        const btn = document.querySelector('[aria-label="Open search"]');
-        if (btn) { btn.click(); await sleep(400); }
-        const input = document.querySelector('input[placeholder^="Search events"]');
-        if (input) {
-          const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-          setter.call(input, String.fromCharCode(97 + Math.floor(Math.random() * 26)));
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          let last = -1, stable = 0;
-          for (let i = 0; i < 60; i++) {
-            await sleep(600);
-            const c = count().imgs;
-            if (c === last) { stable++; if (stable >= 3) break; } else stable = 0;
-            last = c;
-          }
-          setter.call(input, '');
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          await sleep(500);
-        }
-        const sc = document.querySelector('.scroll-momentum');
-        if (sc) { for (let i = 0; i < 40; i++) { sc.scrollTop = Math.random() * sc.scrollHeight; await sleep(40); } }
-        rep.c = count();
-        rep.fps = await fps(1500);
-        rep.lagMs = await lag();
-        rep.toMap = await navLatency('/map');
-        await sleep(1500);
-        rep.toWall = await navLatency('/');
-        await sleep(800);
-        rep.navUnreachable = navReach();
-        rep.ageS = Math.round(performance.now() / 1000);
-        return JSON.stringify(rep);
-        """
-        wv.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { [weak self] result in
-            switch result {
-            case .success(let v): NSLog("[STRESS] iter=%d %@", iter, String(describing: v))
-            case .failure(let e): NSLog("[STRESS] iter=%d FAILED %@", iter, e.localizedDescription)
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self?.stress(iter + 1) }
-        }
-    }
-#endif
+// The diagnostic harness that lived here is gone. It drove the app on its own
+// -- opening search, draining the catalog, scrolling, switching tabs -- to
+// measure WebContent memory during the December 2026 investigation. It was
+// guarded with #if DEBUG and verified to compile out of Release, so it never
+// reached a build that could ship. What it did not survive was Rob running a
+// Debug build from Xcode, where it made the simulator look possessed.
+//
+// Its findings are recorded in docs/INVESTIGATION-wall-memory-2026-12.md, and
+// the git history has the harness itself if it is ever wanted again. A tool
+// that drives the app unprompted does not belong in the default build.
 }
 
 @UIApplicationMain
