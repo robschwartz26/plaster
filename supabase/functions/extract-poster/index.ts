@@ -198,18 +198,40 @@ For the "crop" field: express poster art bounds as fractions of the total image 
       }
 
       // 2. Mapbox geocoding (only if no DB match and address still empty)
+      //
+      // This asks by NAME, and a name is not a thing Mapbox can place. Asking it
+      // for "Mississippi Studios Portland Oregon" returns
+      //   place_name: "Mississippi, Portland, Oregon"
+      //   place_type: ["neighborhood"]
+      //   relevance : 0.75
+      // -- the centroid of the NEIGHBOURHOOD polygon. The old guard here was
+      // `relevance > 0.5`, which that passes comfortably, so the middle of a
+      // neighbourhood was written to a venue as its address and its coordinate.
+      //
+      // relevance is not a confidence score and cannot be used as one: a result
+      // that is wholly wrong still scores 0.99 (see adminShared.ts, migration
+      // 136, where fifteen venues ended up stacked on the Portland city
+      // centroid). The only trustworthy signal Mapbox gives is `feature.address`
+      // -- the house number it actually matched -- and a name query rarely has
+      // one, because this token has no POI access and `types=poi` returns zero
+      // features.
+      //
+      // So: a name lookup may now contribute an ADDRESS STRING, never a
+      // coordinate, and only when the feature is genuinely a street address
+      // inside the service area. Coordinates come from step 4, which geocodes a
+      // real address and verifies the house number.
       if (!resolved && !parsed.address && MAPBOX_TOKEN) {
         try {
           const q = encodeURIComponent(`${parsed.venue_name} Portland Oregon`)
-          const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${q}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1&proximity=-122.6784,45.5051`
+          const mbUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${q}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1&types=address,poi&proximity=-122.6784,45.5051`
           const mbRes = await fetch(mbUrl)
           if (mbRes.ok) {
             const mbData = await mbRes.json()
             const feature = mbData.features?.[0]
-            if (feature && feature.relevance > 0.5) {
-              parsed.address      = feature.place_name
-              parsed.location_lat = feature.geometry.coordinates[1]
-              parsed.location_lng = feature.geometry.coordinates[0]
+            const types: string[] = feature?.place_type ?? []
+            const precise = types.some((t) => t === 'address' || t.startsWith('poi'))
+            if (feature && precise && String(feature.address ?? '').length > 0) {
+              parsed.address = feature.place_name
               parsed.address_source = 'mapbox'
               resolved = true
             }
@@ -266,6 +288,46 @@ For the "crop" field: express poster art bounds as fractions of the total image 
       }
 
       if (!resolved) parsed.address_source = 'none'
+
+      // 4. Coordinates, from an ADDRESS and nothing else.
+      //
+      // Whatever supplied parsed.address above -- Mapbox by name, or the AI
+      // fallback -- is a string, not a point. Geocode it under the same guard
+      // adminShared.ts applies: the house number has to come back unchanged, the
+      // feature has to be an address or POI, and the result has to land inside
+      // the area Plaster covers. Anything else leaves the venue without a pin,
+      // which the map simply omits. A missing venue is recoverable; a venue
+      // confidently drawn on the wrong street is what a user has to report.
+      //
+      // SERVICE_AREA is Oregon plus south-west Washington. "Portland, OR" with
+      // an address filter and no further qualification resolves to Portland
+      // Avenue in Riverside, California.
+      if (parsed.address && parsed.location_lat == null && MAPBOX_TOKEN) {
+        try {
+          const plain = String(parsed.address)
+          const wantNumber = plain.trim().match(/^(\d+)\b/)?.[1]
+          if (wantNumber) {
+            const aq = encodeURIComponent(plain)
+            const aUrl = `https://api.mapbox.com/geocoding/v5/mapbox.places/${aq}.json?access_token=${MAPBOX_TOKEN}&country=US&limit=1&types=address,poi&proximity=-122.6784,45.5051`
+            const aRes = await fetch(aUrl, { signal: AbortSignal.timeout(15000) })
+            if (aRes.ok) {
+              const aData = await aRes.json()
+              const f = aData.features?.[0]
+              const c = f?.center ?? f?.geometry?.coordinates
+              if (Array.isArray(c) && c.length === 2) {
+                const [lng, lat] = c
+                const inRegion = lat > 41.9 && lat < 46.4 && lng > -124.6 && lng < -116.4
+                const types: string[] = f.place_type ?? []
+                const precise = types.some((t) => t === 'address' || t.startsWith('poi'))
+                if (inRegion && precise && String(f.address ?? '') === wantNumber) {
+                  parsed.location_lat = lat
+                  parsed.location_lng = lng
+                }
+              }
+            }
+          }
+        } catch { /* leave the venue unpinned rather than guess */ }
+      }
 
       // ── Poster reuse — find existing event with matching title at same venue ──
       if (parsed.title && SUPABASE_URL && SUPABASE_SERVICE_KEY) {
