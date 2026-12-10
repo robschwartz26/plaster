@@ -638,19 +638,21 @@ export function MapScreen() {
   const [activeVenueId, setActiveVenueId] = useState<string | null>(null)
   const activeVenueIdRef = useRef<string | null>(null)
 
-  // Cyclical sheet. The last venue in the list could never reach the top edge —
-  // there was nothing below it to scroll — so the map could never be sent to
-  // it, which is the one thing this sheet is for. The list is rendered three
-  // times and the scroll is kept in the middle copy, teleporting back by one
-  // copy-height whenever it drifts out. Every row can reach the top, and a
-  // flick keeps going instead of hitting a wall.
+  // This sheet used to render its list three times and park the scroll in the
+  // middle copy, teleporting back a copy whenever it drifted out. That existed
+  // for one reason, recorded at the time: the last venue could never reach the
+  // top edge, because there was nothing beneath it to scroll against, so the
+  // map could never be sent to it.
   //
-  // Only when one copy is taller than the sheet. Below that the whole list is
-  // already on screen, and three copies would just show the same venues twice.
-  const firstCopyRef = useRef<HTMLDivElement>(null)
-  const copyHRef = useRef(0)
-  const [looping, setLooping] = useState(false)
-  const loopCopies = looping ? 3 : 1
+  // A single spacer beneath the last row does that job, which left the loop as
+  // scaffolding around a problem already solved. Removing it takes the seam with
+  // it -- the place where the list wrapped and put the FARTHEST venue directly
+  // above the one you had selected, 45 miles from a list otherwise sorted by
+  // nearness. A ranked list that loops is lying about having an end, and the end
+  // is information: it means you have seen everything inside the radius.
+  //
+  // Gone with it: the scroll normaliser, the copy-height measuring, and two
+  // thirds of the rows.
 
   // Kept current while the map is open rather than written on the way out, so
   // there is no unmount ordering to get wrong. `at` therefore counts from the
@@ -946,17 +948,6 @@ export function MapScreen() {
       const sc = scrollRef.current
       if (!sc) return
 
-      // Keep the scroll inside the middle copy. Done before anything is read,
-      // so the row under the top edge is the same one either side of the jump
-      // and the map never twitches at the seam. Thresholds are half a copy from
-      // each boundary, which keeps the teleport far from the ends where iOS
-      // momentum is most likely to notice it.
-      const copyH = copyHRef.current
-      if (looping && copyH > 0) {
-        if (sc.scrollTop < copyH * 0.5) sc.scrollTop += copyH
-        else if (sc.scrollTop > copyH * 1.5) sc.scrollTop -= copyH
-      }
-
       const top = sc.getBoundingClientRect().top
       const rows = sc.querySelectorAll<HTMLElement>('[data-venue-row]')
       for (const row of rows) {
@@ -993,28 +984,8 @@ export function MapScreen() {
     // when the rows on screen are the ones the user just chose.
   }
 
-  // Measure one copy against the sheet and arm the loop. The observer carries
-  // every later change — a filter that empties the list, a day with fewer
-  // shows — so the deps only need to cover the sheet appearing at all.
-  useEffect(() => {
-    const measure = () => {
-      const el = firstCopyRef.current
-      const sc = scrollRef.current
-      if (!el || !sc) { copyHRef.current = 0; setLooping(false); return }
-      const h = el.offsetHeight
-      copyHRef.current = h
-      setLooping(h > sc.clientHeight + 40)
-    }
-    const el = firstCopyRef.current
-    if (!el) { measure(); return }
-    const ro = new ResizeObserver(measure)
-    ro.observe(el)          // fires once on observe, which is the first measure
-    return () => ro.disconnect()
-  }, [selectedVenue?.id])
-
   // Put the restored sheet back on the row it was showing. Waits a frame so the
-  // list is in the DOM, and re-runs when the loop arms, because arming it shifts
-  // every offset by a copy. Measured from rects rather than offsetTop, which is
+  // list is in the DOM. Measured from rects rather than offsetTop, which is
   // relative to whichever ancestor happens to be positioned.
   useEffect(() => {
     const want = pendingRowRef.current
@@ -1024,13 +995,12 @@ export function MapScreen() {
       if (!sc) return
       const scTop = sc.getBoundingClientRect().top
       const rows = [...sc.querySelectorAll<HTMLElement>('[data-venue-row]')]
-      // When looping, take the copy in the middle so there is room either way.
       const matches = rows.filter(r => r.dataset.venueRow === want)
       // Nothing yet: the events load lands after the venues one, so the first
       // pass can find an empty sheet. Leave the request standing — this effect
       // re-runs when the events arrive and again when the loop arms.
       if (!matches.length) return
-      const row = looping && matches.length === 3 ? matches[1] : matches[0]
+      const row = matches[0]
       // Leave the venue's heading peeking above the row, which is where it sits
       // when you scroll to it by hand — the ring still picks this row, and the
       // sheet reads as "this event, at this venue" rather than a bare row.
@@ -1043,15 +1013,7 @@ export function MapScreen() {
       pendingRowRef.current = null
     })
     return () => cancelAnimationFrame(raf)
-  }, [selectedVenue?.id, looping, eventsByVenue])
-
-  // Entering the loop: drop into the middle copy so there is a copy's worth of
-  // room to scroll in either direction before the first teleport.
-  useEffect(() => {
-    if (pendingRowRef.current) return   // the restore picks its own copy
-    if (!looping || !scrollRef.current || !copyHRef.current) return
-    scrollRef.current.scrollTop += copyHRef.current
-  }, [looping])
+  }, [selectedVenue?.id, eventsByVenue])
 
   // Scroll the sheet back to the newly selected venue whenever it changes —
   // unless a restore is pending, which is about to scroll somewhere specific.
@@ -1061,29 +1023,23 @@ export function MapScreen() {
   // the scroll this causes a no-op in the camera path. Claiming afterwards
   // leaves a window in which the handler can fire against the old value and fly
   // somewhere nobody asked for.
-  //
-  // And the target is the START OF THE MIDDLE COPY, not 0. In a looping list 0
-  // is not a position you can hold: the normaliser at the top of onSheetScroll
-  // treats anything below half a copy as out of bounds and teleports it forward.
-  // Landing where we mean to land means no teleport, and no teleport means no
-  // chance of reading a row we did not choose.
   useEffect(() => {
     if (pendingRowRef.current) return
     activeVenueIdRef.current = selectedVenue?.id ?? null
     setActiveVenueId(selectedVenue?.id ?? null)
     const sc = scrollRef.current
     if (!sc) return
-    // Scroll to the venue's own ROW, found in the DOM, rather than to a numeric
-    // offset. copyHRef holds the copy height measured BEFORE this venue was
-    // selected; the new list has different contents and a different height, so
-    // that number lands somewhere arbitrary. A row knows where it is.
-    const scTop = sc.getBoundingClientRect().top
-    const want = selectedVenue?.id
-    const matches = want
-      ? [...sc.querySelectorAll<HTMLElement>('[data-venue-row]')].filter(r => r.dataset.venueRow === want)
-      : []
-    const row = matches.length === 3 ? matches[1] : matches[0]
-    sc.scrollTop = row ? sc.scrollTop + (row.getBoundingClientRect().top - scTop) : 0
+    // Straight to the top. The selected venue renders FIRST in this list, so
+    // position zero is its full Playfair heading and neighbourhood, with its
+    // events beneath -- the sheet reads as "this venue", which is what tapping
+    // a pin or a row means.
+    //
+    // This used to hunt for the venue's event ROW and scroll that flush to the
+    // top edge, which pushed the heading out of sight: you tapped Nova PDX and
+    // the sheet opened on a bare event with no sign of where it was. The row
+    // hunt only existed to pick the middle of three looped copies. With the
+    // loop gone, the first thing in the list is the thing you chose.
+    sc.scrollTop = 0
   }, [selectedVenue?.id])
 
   const selectedVenueEvents = selectedVenue ? (eventsByVenue[selectedVenue.id] ?? []) : []
@@ -1397,9 +1353,7 @@ export function MapScreen() {
               </>
             ) : selectedVenue ? (
               <>
-                {/* Rendered once, or three times when looping: see loopCopies. */}
-                {Array.from({ length: loopCopies }, (_, copy) => (
-                  <div key={copy} ref={copy === 0 ? firstCopyRef : undefined}>
+                <div>
                     {/* ── Featured venue ── */}
                     <div style={{ padding: '8px 16px 10px' }}>
                       <p style={{ margin: 0, fontFamily: '"Playfair Display", serif', fontWeight: 900, fontSize: 22, lineHeight: 1.2, color: 'var(--fg)' }}>
@@ -1472,7 +1426,13 @@ export function MapScreen() {
                       )
                     })}
                   </div>
-                ))}
+                {/* Trailing room beneath the last venue. Tapping a row scrolls it
+                    to the top of the sheet, and the last row has nothing under it
+                    to scroll against -- without this the browser clamps scrollTop,
+                    the row stops short, the ring lands on the wrong venue and the
+                    map is sent somewhere nobody chose. This is the entire job the
+                    three-copy loop used to do. Credit to Rob for the mechanism. */}
+                <div style={{ height: '40vh' }} aria-hidden />
               </>
             ) : null}
           </div>
