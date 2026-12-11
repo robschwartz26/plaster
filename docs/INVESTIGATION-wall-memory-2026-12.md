@@ -1,6 +1,8 @@
 # Investigation: intermittent dead nav / choppiness on iOS
 
-**Status: UNRESOLVED. Not reproduced. No fix shipped. Left untouched by decision.**
+**Status: theory 4 CONFIRMED and FIXED (Dec 10). The original intermittent
+dead-nav symptom remains unproven -- the mechanism behind it is gone, but it was
+never reproduced on demand, so this is not a claim that it is cured.**
 
 Dec 2026. Logged so the measurements aren't lost and so the next person (or the
 next session) doesn't re-run the same dead ends.
@@ -114,3 +116,57 @@ blocked and the memory theory holds. If it never does, all four theories are wro
   at a bug that was probably never there.
 - Portrait lock on iPhone and Android, which removes an unused landscape layout and
   incidentally closes theory 3.
+
+
+---
+
+## Dec 10, 2026 -- theory 4 confirmed, with a reproducible trigger
+
+Rob: "when I type things in the search bar and then hit clear things get kinda
+choppy." That is theory 4, and unlike the original symptom it reproduces every
+time.
+
+Measured in Chrome against the real wall (localhost, full catalog):
+
+```
+                      imgs    nodes    longest task    to first paint
+before search          610    1,192            --              --
+while searching         38      373            --              --
+after CLEARING       3,632    6,932         265 ms          285 ms
+```
+
+The search drains the whole catalog (by design, so matching is complete), but
+PosterGrid has no windowing and mounts whatever it is handed -- so the drain
+also mounted every event. The cost is invisible while you type, because the
+list is filtered down to the matches. It lands on CLEAR, when all ~1,800
+remount in one 265 ms main-thread task: about sixteen dropped frames.
+
+Worse than the stutter: the wall then STAYS at 6,932 nodes for the rest of the
+session. Every later scroll, pinch and tab change pays for it. That is the
+standing memory pressure this document was written about, and search is how a
+session gets there.
+
+### The fix (Wall.tsx)
+
+Separate loaded from mounted. All events stay in memory, so search is unchanged
+-- still instant, still complete, still 38 matches for "ballet". The grid is
+handed a 300-event window that grows on onNearEnd and resets when a search
+ends.
+
+```
+                      imgs    nodes    longest task    to first paint
+after CLEARING         610    1,194          none           53 ms
+```
+
+Verified the window still grows: scrolling to the bottom takes it 610 -> 3,630,
+so nothing is unreachable. Rob confirmed on an iPhone that it "clears faster
+and doesn't make things as choppy" -- notable because the dev build he tested
+is the slower of the two, unminified and served over wifi.
+
+### What this does NOT establish
+
+That the original dead-nav bug is cured. That symptom was never reproduced, so
+there is nothing to re-test against. What can be said: the mechanism theory 4
+described is real, measured, and no longer present. If the dead nav returns,
+this document's other three theories are still dead and the search path is no
+longer the way a session reaches a heavy wall.

@@ -63,6 +63,47 @@ export function Wall() {
       matchesSearch(e, searchQuery)),
     [events, activeFilter, likedIds, searchQuery, wallPrefs.hiddenCats],
   )
+  // How many events the grid is allowed to MOUNT. Deliberately separate from
+  // how many are loaded.
+  //
+  // A search drains the whole catalog into `events` (see the loadMore effect
+  // below) so that searching is complete and instant. That is the right call
+  // for matching, which happens in memory -- but PosterGrid has no windowing
+  // and mounts whatever it is handed, so the drain was also mounting every
+  // event. Measured in Chrome on the real wall:
+  //
+  //     before search   610 imgs   1,192 nodes
+  //     while searching  38 imgs     373 nodes
+  //     after CLEARING  3,632 imgs  6,932 nodes   <- 6x the baseline
+  //
+  // and clearing cost one 265ms main-thread task, about sixteen dropped
+  // frames, which is the choppiness Rob reported. The wall then stayed at
+  // 3,632 cards for the rest of the session, making every later scroll, pinch
+  // and tab change heavier. This is almost certainly theory 4 in
+  // docs/INVESTIGATION-wall-memory-2026-12.md.
+  //
+  // So: keep every event in memory, mount a window of them. The cap rises as
+  // you scroll (onNearEnd) exactly as the fetch window used to, and resets
+  // when a search ends, because clearing a search puts you back at the top.
+  const [renderCap, setRenderCap] = useState(WALL_PAGE)
+  const searching = searchQuery.trim().length > 0
+
+  // While searching, mount every match: the matches are few (38 for "ballet")
+  // and a capped search would quietly hide results, which is worse than slow.
+  const shownEvents = useMemo(
+    () => (searching ? visibleEvents : visibleEvents.slice(0, renderCap)),
+    [visibleEvents, searching, renderCap],
+  )
+
+  // Leaving a search returns you to the top of the wall, so the window starts
+  // over. Without this, cap keeps whatever height a long pre-search scroll
+  // gave it and the clear is still a large mount.
+  const wasSearchingRef = useRef(false)
+  useEffect(() => {
+    if (wasSearchingRef.current && !searching) setRenderCap(WALL_PAGE)
+    wasSearchingRef.current = searching
+  }, [searching])
+
   const [searchOpen, setSearchOpen] = useState(false)
   const [communityOpen, setCommunityOpen] = useState(false)
   const [prefsOpen, setPrefsOpen] = useState(false)
@@ -155,6 +196,14 @@ export function Wall() {
       isLoadingMoreRef.current = false
     }
   }, [])
+
+  // Grow the window first; only fetch once the window has caught up with what
+  // is already loaded. Fetching sooner would page in events that cannot be
+  // reached yet anyway.
+  const handleNearEnd = useCallback(() => {
+    if (renderCap < visibleEvents.length) setRenderCap(c => c + WALL_PAGE)
+    else loadMore()
+  }, [renderCap, visibleEvents.length, loadMore])
 
   useEffect(() => {
     try {
@@ -419,7 +468,7 @@ export function Wall() {
       ) : (
       <PosterGrid
         enableDesktopNav={desktopNav}
-        events={visibleEvents}
+        events={shownEvents}
         activeFilter={activeFilter}
         searchQuery={searchQuery}
         today={today}
@@ -446,7 +495,7 @@ export function Wall() {
         prevUrlMap={prevUrlMap}
         onUndoCrop={handleUndoCrop}
         onConfirmCrop={handleConfirmCrop}
-        onNearEnd={loadMore}
+        onNearEnd={handleNearEnd}
       />
       )}
 
