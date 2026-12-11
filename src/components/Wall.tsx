@@ -9,7 +9,7 @@ import { TrendingStrip } from './TrendingStrip'
 import { PlasterHeader, headerIconBtn } from './PlasterHeader'
 import { PreferencesPanel } from './PreferencesPanel'
 
-import { matchesFilter, matchesSearch } from './PosterCard'
+import { matchesFilter } from './PosterCard'
 import { todayLocalDate } from '@/lib/dates'
 import { useWallPrefs } from '@/lib/wallPrefs'
 import { supabase } from '@/lib/supabase'
@@ -83,9 +83,21 @@ export function Wall() {
   // EVENT_SELECT so there is one definition of a wall event's shape.
   const [searchResults, setSearchResults] = useState<WallEvent[] | null>(null)
 
+  // Recent queries, kept for the session. Typing is not monotonic -- people
+  // overshoot and backspace, or clear and retype the same word a minute later
+  // -- and every one of those was a fresh round trip. Re-showing a result you
+  // have already seen should be instant, not 400ms.
+  //
+  // Bounded, because this holds whole event rows: the wall's own catalog is
+  // ~1,815 events and the point of this change set is to stop keeping all of
+  // them mounted. Twenty queries is far more than anyone backspaces through.
+  const searchCache = useRef<Map<string, WallEvent[]>>(new Map())
+
   useEffect(() => {
     const q = searchQuery.trim()
     if (q.length < 2) { setSearchResults(null); return }
+    const hit = searchCache.current.get(q.toLowerCase())
+    if (hit) { setSearchResults(hit); return }
     let cancelled = false
     // Debounced: a keystroke is not a query. Without this, "karaoke" would
     // fire seven round trips and paint six wrong walls on the way.
@@ -99,7 +111,12 @@ export function Wall() {
           .in('id', hits.map((h: { id: string }) => h.id))
           .order('starts_at', { ascending: true })
         if (cancelled) return
-        setSearchResults((rows ?? []).map(dbEventToWallEvent))
+        const mapped = (rows ?? []).map(dbEventToWallEvent)
+        if (searchCache.current.size >= 20) {
+          searchCache.current.delete(searchCache.current.keys().next().value as string)
+        }
+        searchCache.current.set(q.toLowerCase(), mapped)
+        setSearchResults(mapped)
       } catch {
         if (!cancelled) setSearchResults([])
       }
@@ -110,12 +127,21 @@ export function Wall() {
   // While a search is live the wall shows its results; otherwise the loaded
   // catalog. Category chips and hidden categories still apply either way --
   // searching inside a filter should narrow, not escape it.
+  //
+  // Note what is NOT here: the in-memory matcher. It used to run during the
+  // debounce, over the one page already loaded, which made a cold search flash
+  // through a third state on its way to the answer. Measured typing "drag":
+  //
+  //     1,194 nodes (wall)  ->  299 (in-memory guess)  ->  535 (real results)
+  //
+  // That middle frame is a nearly empty wall, and it is wrong as well as ugly
+  // -- it is the old title-only matcher over a sixth of the catalog. Leaving
+  // the wall alone until the real results land gives one clean transition.
   const visibleEvents = useMemo(
     () => (searchResults ?? events).filter(e =>
       !(e.category && wallPrefs.hiddenCats.includes(e.category)) &&
-      matchesFilter(e, activeFilter, likedIds.has(e.id)) &&
-      (searchResults ? true : matchesSearch(e, searchQuery))),
-    [events, searchResults, activeFilter, likedIds, searchQuery, wallPrefs.hiddenCats],
+      matchesFilter(e, activeFilter, likedIds.has(e.id))),
+    [events, searchResults, activeFilter, likedIds, wallPrefs.hiddenCats],
   )
   // How many events the grid is allowed to MOUNT. Deliberately separate from
   // how many are loaded.
@@ -144,9 +170,13 @@ export function Wall() {
 
   // While searching, mount every match: the matches are few (38 for "ballet")
   // and a capped search would quietly hide results, which is worse than slow.
+  // Search results go through the same window as the rest of the wall. They
+  // rarely reach it -- most searches return well under a page -- but a broad
+  // one ("music" caps at 300) would otherwise mount every card at once, which
+  // is the exact failure this window exists to prevent.
   const shownEvents = useMemo(
-    () => (searching ? visibleEvents : visibleEvents.slice(0, renderCap)),
-    [visibleEvents, searching, renderCap],
+    () => visibleEvents.slice(0, renderCap),
+    [visibleEvents, renderCap],
   )
 
   // Leaving a search returns you to the top of the wall, so the window starts

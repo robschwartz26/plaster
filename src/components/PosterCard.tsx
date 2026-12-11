@@ -109,16 +109,6 @@ export function matchesFilter(event: WallEvent, filter: string, isLiked: boolean
   return event.category === filter
 }
 
-export function matchesSearch(event: WallEvent, query: string): boolean {
-  if (!query.trim()) return true
-  const q = query.toLowerCase()
-  return (
-    (event.title?.toLowerCase().includes(q) ?? false) ||
-    (event.venue_name?.toLowerCase().includes(q) ?? false) ||
-    (event.category?.toLowerCase().includes(q) ?? false)
-  )
-}
-
 // timeTbd means the source printed no start time and starts_at's clock is a
 // placeholder (migration 126). Show the day alone rather than a time nobody
 // published — an invented 8pm reads as fact and sends people to a closed door.
