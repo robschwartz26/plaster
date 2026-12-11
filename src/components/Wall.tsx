@@ -56,12 +56,66 @@ export function Wall() {
   // The holiday chip only exists while the wall holds holiday events — it
   // arrives with the season and leaves with it, no calendar logic in the UI.
   const hasHoliday = useMemo(() => events.some(isHolidayEvent), [events])
+  // ── Search runs in Postgres, not on the device ──────────────────────────
+  //
+  // It used to filter `events` in memory, which forced the wall to first drain
+  // every page onto the phone so that matching was complete -- ~1,815 events,
+  // six fetches, and the mount storm that made clearing a search stutter.
+  //
+  // And it still searched badly, because the client only ever holds title,
+  // venue and category. `description` is deliberately not fetched (see
+  // EVENT_SELECT) -- but the genre lives in the description, since titles are
+  // artist names. Measured against production:
+  //
+  //       query      before    after
+  //       ballet        14       20
+  //       jazz           9       52
+  //       drag          10       43
+  //       karaoke       41       77
+  //
+  // "jazz" showed 9 of 52 shows. Not a ranking problem: the other 43 were
+  // never on the device to match against.
+  //
+  // search_events() (migrations 146-150) does it where the data is, bounded to
+  // `starts_at >= now() - 6h` so a past show can never surface, with a
+  // single-word typo fallback that only fires when the exact pass found
+  // nothing. It returns ids; the rows are then fetched with this file's own
+  // EVENT_SELECT so there is one definition of a wall event's shape.
+  const [searchResults, setSearchResults] = useState<WallEvent[] | null>(null)
+
+  useEffect(() => {
+    const q = searchQuery.trim()
+    if (q.length < 2) { setSearchResults(null); return }
+    let cancelled = false
+    // Debounced: a keystroke is not a query. Without this, "karaoke" would
+    // fire seven round trips and paint six wrong walls on the way.
+    const t = setTimeout(async () => {
+      try {
+        const { data: hits, error } = await supabase.rpc('search_events', { q })
+        if (cancelled) return
+        if (error || !hits?.length) { setSearchResults([]); return }
+        const { data: rows } = await supabase
+          .from('events').select(EVENT_SELECT)
+          .in('id', hits.map((h: { id: string }) => h.id))
+          .order('starts_at', { ascending: true })
+        if (cancelled) return
+        setSearchResults((rows ?? []).map(dbEventToWallEvent))
+      } catch {
+        if (!cancelled) setSearchResults([])
+      }
+    }, 250)
+    return () => { cancelled = true; clearTimeout(t) }
+  }, [searchQuery])
+
+  // While a search is live the wall shows its results; otherwise the loaded
+  // catalog. Category chips and hidden categories still apply either way --
+  // searching inside a filter should narrow, not escape it.
   const visibleEvents = useMemo(
-    () => events.filter(e =>
+    () => (searchResults ?? events).filter(e =>
       !(e.category && wallPrefs.hiddenCats.includes(e.category)) &&
       matchesFilter(e, activeFilter, likedIds.has(e.id)) &&
-      matchesSearch(e, searchQuery)),
-    [events, activeFilter, likedIds, searchQuery, wallPrefs.hiddenCats],
+      (searchResults ? true : matchesSearch(e, searchQuery))),
+    [events, searchResults, activeFilter, likedIds, searchQuery, wallPrefs.hiddenCats],
   )
   // How many events the grid is allowed to MOUNT. Deliberately separate from
   // how many are loaded.
@@ -275,8 +329,10 @@ export function Wall() {
   // six fetches once per session — afterwards every event is in memory and all
   // searching is instant and complete.
   useEffect(() => {
-    const searching = searchQuery.trim().length > 0
-    if ((searching || visibleEvents.length < 24) && hasMoreRef.current && !isLoadingMoreRef.current) {
+    // No longer drains on search -- search_events() covers the whole catalog
+    // server-side, so there is nothing to pull onto the device for it.
+    if (searchQuery.trim().length === 0 && visibleEvents.length < 24
+        && hasMoreRef.current && !isLoadingMoreRef.current) {
       loadMore()
     }
   }, [visibleEvents.length, activeFilter, searchQuery, events.length]) // eslint-disable-line react-hooks/exhaustive-deps

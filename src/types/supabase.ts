@@ -2127,6 +2127,13 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      search_events: {
+        Args: { max_hits?: number; q: string }
+        Returns: {
+          fuzzy: boolean
+          id: string
+        }[]
+      }
       search_my_messages: {
         Args: { p_query: string }
         Returns: {
