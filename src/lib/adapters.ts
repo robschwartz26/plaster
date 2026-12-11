@@ -9,7 +9,7 @@ import { getGradient } from '@/lib/categories'
 export type WallEventRow = Pick<DbEvent,
   | 'id' | 'title' | 'venue_id' | 'starts_at' | 'category' | 'poster_url'
   | 'fill_frame' | 'focal_x' | 'focal_y' | 'poster_offset_x' | 'poster_offset_y'
-  | 'view_count' | 'like_count' | 'sold_out' | 'sold_out_report_count'
+  | 'view_count' | 'like_count' | 'sold_out' | 'cancelled' | 'sold_out_report_count'
   | 'show_times' | 'trending_score' | 'recurrence_group_id' | 'artist_name'
   | 'is_holiday' | 'time_tbd' | 'venues'
 >
@@ -35,6 +35,7 @@ export function dbEventToWallEvent(e: WallEventRow): WallEvent {
     view_count: e.view_count,
     like_count: e.like_count ?? 0,
     sold_out: e.sold_out ?? false,
+    cancelled: e.cancelled ?? false,
     sold_out_report_count: e.sold_out_report_count ?? 0,
     show_times: e.show_times ?? null,
     artist_name: e.artist_name ?? null,

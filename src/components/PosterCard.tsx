@@ -1146,7 +1146,9 @@ export function PosterCard({ event, cols, activeFilter, searchQuery = '', isLike
             <span style={{ display: 'inline-block', padding: '2px 8px', borderRadius: 20, background: event.color2 + '33', border: `1px solid ${event.color2}55`, fontFamily: '"Space Grotesk", sans-serif', fontSize: 10, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: event.color2 }}>
               {event.category || 'Event'}
             </span>
-            {event.sold_out && <SoldOutChip />}
+            {event.cancelled
+              ? <SoldOutChip variant="cancelled" />
+              : event.sold_out && <SoldOutChip />}
             <span style={{ marginLeft: 'auto', fontFamily: '"Space Grotesk", sans-serif', fontSize: 10, color: 'var(--fg-30)', letterSpacing: '0.04em' }}>swipe → for wall</span>
           </div>
           <h2 style={{ margin: '8px 0 2px', fontFamily: '"Playfair Display", serif', fontSize: 22, fontWeight: 900, color: 'var(--fg)', lineHeight: 1.15 }}>

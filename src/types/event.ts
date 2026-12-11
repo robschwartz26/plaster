@@ -19,6 +19,7 @@ export interface WallEvent {
   poster_offset_x?: number
   poster_offset_y?: number
   sold_out?: boolean
+  cancelled?: boolean
   sold_out_report_count?: number
   show_times?: string[] | null
   artist_name?: string | null

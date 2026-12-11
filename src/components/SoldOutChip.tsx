@@ -1,4 +1,10 @@
-export function SoldOutChip() {
+interface Props {
+  /** Same block, different word. A cancelled night and a full one are both
+      "you are not getting in", and they read as one kind of statement. */
+  variant?: 'sold-out' | 'cancelled'
+}
+
+export function SoldOutChip({ variant = 'sold-out' }: Props) {
   return (
     <span style={{
       fontFamily: '"Barlow Condensed", sans-serif',
@@ -12,7 +18,7 @@ export function SoldOutChip() {
       borderRadius: 5,
       flexShrink: 0,
     }}>
-      Sold out
+      {variant === 'cancelled' ? 'Cancelled' : 'Sold out'}
     </span>
   )
 }

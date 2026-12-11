@@ -16,7 +16,7 @@ interface Props {
   event: WallEvent
   onClose: () => void
   onSaved: (newPosterUrl?: string) => void  // details save + delete — closes modal
-  onCropSaved: (newPosterUrl: string) => void // crop save — modal stays open for undo
+  onCropSaved: (newPosterUrl?: string) => void // crop save — modal stays open for undo
   onUndo: () => void                          // undo crop — Wall handles DB + state
 }
 
@@ -472,6 +472,38 @@ export function AdminEditModal({ event, onClose, onSaved, onCropSaved, onUndo }:
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
     } finally { setRewriting(false) }
+  }
+
+  // ── Status: sold out / cancelled ───────────────────────────
+  // These save on tap, not on "Save Details". The moment you need them you are
+  // standing outside a venue hearing that the show is off, and the useful
+  // interaction is one thumb and no scrolling.
+  //
+  // They are mutually exclusive, because they describe the same night: a
+  // cancelled show cannot also be sold out, and tapping one clears the other
+  // rather than leaving a card claiming both.
+  //
+  // Cancelled marks the row rather than deleting it. Deleting looks tidier and
+  // is worse: everyone who RSVP'd loses it from their LINE UP with no
+  // explanation, and they are precisely the people who needed telling.
+  const [soldOut, setSoldOut] = useState(!!event.sold_out)
+  const [cancelled, setCancelled] = useState(!!event.cancelled)
+
+  const setStatus = async (next: { sold_out: boolean; cancelled: boolean }) => {
+    const prev = { sold_out: soldOut, cancelled: cancelled }
+    setSoldOut(next.sold_out); setCancelled(next.cancelled)   // optimistic
+    const { error } = await supabase.from('events').update(next).eq('id', event.id)
+    if (error) {
+      setSoldOut(prev.sold_out); setCancelled(prev.cancelled) // put it back
+      setSaveError(String(error.message ?? error))
+      return
+    }
+    // onCropSaved, NOT onSaved: onSaved closes the panel (it is the "details
+    // saved, we're done here" callback), and a status toggle is something you
+    // may want to tap twice. onCropSaved refetches the wall and leaves the
+    // panel open. It guards on the poster URL it is handed, so calling it with
+    // none refreshes without touching the image.
+    onCropSaved?.()
   }
 
   // ── Save Details ───────────────────────────────────────────
@@ -1117,6 +1149,44 @@ export function AdminEditModal({ event, onClose, onSaved, onCropSaved, onUndo }:
             </p>
           </div>
         )}
+
+        {/* Status — saves on tap */}
+        <div style={{ marginBottom: 14 }}>
+          <p style={{ margin: '0 0 7px', fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 11, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(240,236,227,0.40)' }}>
+            Status — saves straight away
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => setStatus({ sold_out: !soldOut, cancelled: false })}
+              style={{
+                flex: 1, padding: '11px 10px', borderRadius: 8, cursor: 'pointer',
+                background: soldOut ? 'var(--sold-out)' : 'transparent',
+                border: soldOut ? 'none' : '1px solid rgba(240,236,227,0.25)',
+                color: soldOut ? '#fff' : 'rgba(240,236,227,0.85)',
+                fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700,
+                fontSize: 13, letterSpacing: '0.1em', textTransform: 'uppercase',
+              }}
+            >
+              {soldOut ? '✓ Sold out' : 'Sold out'}
+            </button>
+            <button
+              onClick={() => setStatus({ sold_out: false, cancelled: !cancelled })}
+              style={{
+                flex: 1, padding: '11px 10px', borderRadius: 8, cursor: 'pointer',
+                background: cancelled ? 'var(--sold-out)' : 'transparent',
+                border: cancelled ? 'none' : '1px solid rgba(240,236,227,0.25)',
+                color: cancelled ? '#fff' : 'rgba(240,236,227,0.85)',
+                fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700,
+                fontSize: 13, letterSpacing: '0.1em', textTransform: 'uppercase',
+              }}
+            >
+              {cancelled ? '✓ Cancelled' : 'Cancelled'}
+            </button>
+          </div>
+          <p style={{ margin: '7px 0 0', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, color: 'rgba(240,236,227,0.40)' }}>
+            Tap again to clear. A cancelled show stays on the wall, marked — so anyone who said they’d be there finds out.
+          </p>
+        </div>
 
         {/* Save Details */}
         <button
