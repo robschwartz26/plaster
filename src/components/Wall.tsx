@@ -301,8 +301,24 @@ export function Wall() {
   useEffect(() => {
     if (!openEventId) return
     const i = visibleEvents.findIndex(e => e.id === openEventId)
-    if (i >= 0 && i >= renderCap) setRenderCap(Math.ceil((i + 1) / WALL_PAGE) * WALL_PAGE)
-  }, [openEventId, visibleEvents, renderCap])
+    if (i >= 0) {
+      // Loaded but outside the window -- widen it to reach.
+      if (i >= renderCap) setRenderCap(Math.ceil((i + 1) / WALL_PAGE) * WALL_PAGE)
+      return
+    }
+    // Not loaded at all. Keep paging until it turns up: this effect re-runs as
+    // `events` grows, so each page brings it closer, and loadMore self-stops
+    // when the DB is exhausted (hasMoreRef = false) -- at which point the show
+    // really has aged off and PosterGrid's own fallback clears the link.
+    //
+    // This is the case the window alone could not fix, and it predates the
+    // window. The map scrubber covers seven days, which holds 364 events
+    // against a 300-event first page, so ~64 of the shows the map can link to
+    // were simply absent on a fresh session: the tap did nothing, silently.
+    // Profiles, notifications and the trending strip can all point further out
+    // still.
+    if (hasMoreRef.current && !isLoadingMoreRef.current) loadMore()
+  }, [openEventId, visibleEvents, renderCap, loadMore])
 
   useEffect(() => {
     try {
