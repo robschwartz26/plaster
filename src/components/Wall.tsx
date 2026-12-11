@@ -469,7 +469,7 @@ export function Wall() {
             autoFocus
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search events, venues, categories…"
+            placeholder="Search shows, artists, venues…"
             style={{
               flex: 1,
               padding: '8px 12px',

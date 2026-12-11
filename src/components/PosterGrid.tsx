@@ -629,7 +629,6 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
                 event={event}
                 cols={1}
                 activeFilter={activeFilter}
-                searchQuery={searchQuery}
                 isLiked={likedIds.has(event.id)}
                 isActive={eventIdx === activeEventIdx}
                 onLike={onLike}
@@ -658,8 +657,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
                   event={event}
                   cols={cols}
                   activeFilter={activeFilter}
-                  searchQuery={searchQuery}
-                  isLiked={likedIds.has(event.id)}
+                    isLiked={likedIds.has(event.id)}
                   onDoubleTap={handleDoubleTap}
                   onLike={onLike}
                   isAdminMode={isAdminMode}

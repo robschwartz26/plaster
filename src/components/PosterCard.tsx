@@ -33,7 +33,6 @@ interface Props {
   event: WallEvent
   cols: number
   activeFilter: string
-  searchQuery?: string
   isLiked: boolean
   isActive?: boolean
   onDoubleTap?: (event: WallEvent) => void
@@ -196,7 +195,7 @@ function HeartPill({ count, isLiked, onLike }: { count: number; isLiked: boolean
 const PANEL_PCT = [-20, -40, -60] as const
 const TAN60 = Math.tan(Math.PI / 3)
 
-export function PosterCard({ event, cols, activeFilter, searchQuery = '', isLiked, isActive, onDoubleTap, onLike, isAdminMode, onEventSaved, previousPosterUrl, onUndoCrop, onConfirmCrop, enableDesktopNav = false, restingPanel = 0, onPanelSettled, transitionName, dayKey }: Props) {
+export function PosterCard({ event, cols, activeFilter, isLiked, isActive, onDoubleTap, onLike, isAdminMode, onEventSaved, previousPosterUrl, onUndoCrop, onConfirmCrop, enableDesktopNav = false, restingPanel = 0, onPanelSettled, transitionName, dayKey }: Props) {
   const { user, isAdmin } = useAuth()
   const { requireAuth } = useGuestGate()
   const navigate = useNavigate()
@@ -211,8 +210,18 @@ export function PosterCard({ event, cols, activeFilter, searchQuery = '', isLike
     return () => { cancelled = true }
   }, [isActive, cols, event.id])
   const matches = matchesFilter(event, activeFilter, isLiked)
-  const matchesQuery = matchesSearch(event, searchQuery)
-  const dimmed = (activeFilter !== 'All' && !matches) || (searchQuery.trim() !== '' && !matchesQuery)
+  // Search no longer dims, it filters -- the wall is handed matches only.
+  //
+  // Dimming made sense when search ran in memory over the whole loaded list.
+  // Now search runs in Postgres across fields the client never receives, above
+  // all `description`, where the genre actually lives. So a card could arrive
+  // as a genuine match for "jazz" while this component, seeing only title,
+  // venue and category, concluded it did not match and ghosted it to 18%.
+  // Most of a jazz search came back greyed out.
+  //
+  // Both call sites pre-filter (Wall by server results, StaffPreview passes no
+  // query), so no non-matching card ever reaches here to dim.
+  const dimmed = activeFilter !== 'All' && !matches
   const gradient = `linear-gradient(160deg, ${event.color1} 0%, ${event.color2} 100%)`
 
   const [showEdit, setShowEdit] = useState(false)
