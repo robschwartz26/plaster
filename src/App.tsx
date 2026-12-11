@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from '@/contexts/AuthContext'
 import { Wall } from './components/Wall'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { AppLayout } from './components/AppLayout'
+import { UpdateRequiredSheet } from './components/UpdateRequiredSheet'
 import { SplashAnimation } from './components/SplashAnimation'
 import { usePushNotifications } from './hooks/usePushNotifications'
 
@@ -54,6 +55,9 @@ function AppRoutes() {
   usePushNotifications()
   return (
     <Suspense fallback={null}>
+      {/* Outside <Routes>: being cut off from updates is true on every screen,
+          not a property of one route. Renders nothing until it fires. */}
+      <UpdateRequiredSheet />
       <Routes>
         {/* Routes outside the app shell */}
         <Route path="/auth"       element={<AuthRoute><AuthScreen /></AuthRoute>} />
