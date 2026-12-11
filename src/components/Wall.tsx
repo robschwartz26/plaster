@@ -205,6 +205,21 @@ export function Wall() {
     else loadMore()
   }, [renderCap, visibleEvents.length, loadMore])
 
+  // A deep link (map panel, profile, trending strip, notification) names an
+  // event by id, and PosterGrid can only scroll to a card it has mounted --
+  // if the id is not in what it was handed, it treats the show as aged off and
+  // silently drops the link. So widen the window to cover the target.
+  //
+  // This was already true before the window existed: a fresh session holds one
+  // page, so deep-linking to the 800th event quietly did nothing. The window
+  // made that reachable to fix, so it is fixed here rather than merely not
+  // made worse.
+  useEffect(() => {
+    if (!openEventId) return
+    const i = visibleEvents.findIndex(e => e.id === openEventId)
+    if (i >= 0 && i >= renderCap) setRenderCap(Math.ceil((i + 1) / WALL_PAGE) * WALL_PAGE)
+  }, [openEventId, visibleEvents, renderCap])
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(WALL_CACHE_KEY)
