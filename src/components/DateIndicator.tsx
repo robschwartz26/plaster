@@ -163,7 +163,11 @@ export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDateP
               return (
                 <Wrap
                   onClick={onDateTap}
-                  aria-label={onDateTap ? 'Pick dates' : undefined}
+                  // Names the date it is showing, not just the action: the
+                  // calendar icon in this same bar is already "Pick dates",
+                  // and two controls answering to one name is a bad thing to
+                  // hand a screen reader.
+                  aria-label={onDateTap ? `${d.label} ${d.dateLabel} — pick dates` : undefined}
                   style={{
                     display: 'flex', alignItems: 'center', gap: 6,
                     background: 'none', border: 'none', padding: 0,
