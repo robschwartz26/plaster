@@ -664,7 +664,7 @@ export function Wall() {
           flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
           gap: 10, padding: '7px 14px',
         }}>
-          <span style={{ fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 14, letterSpacing: '0.08em', color: PICK_ORANGE }}>
+          <span style={{ fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 14, letterSpacing: '0.08em', color: 'var(--fg)' }}>
             {formatRange(dateRange.from, dateRange.to)}
             <span style={{ color: 'var(--fg-40)', marginLeft: 8 }}>
               {rangeResults === null ? '…' : `${rangeResults.length} ${rangeResults.length === 1 ? 'show' : 'shows'}`}
