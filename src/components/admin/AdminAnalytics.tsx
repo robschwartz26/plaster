@@ -8,6 +8,7 @@ import {
 import { paletteFor } from '@/components/admin/charts/chartTokens'
 import { Spark } from '@/components/admin/charts/Spark'
 import { TrendChart } from '@/components/admin/charts/TrendChart'
+import { WebTraffic } from '@/components/admin/WebTraffic'
 
 const RANGES = [30, 90, 365] as const
 
@@ -206,6 +207,10 @@ export function AdminAnalytics() {
       </Section>
 
       {/* ── The wall ─────────────────────────────────────────────────────── */}
+      <Section title="Web traffic" sub="plasterthewall.com, counted in-house — no IP, no cookie, no third party. Visits are arrivals; sessions are distinct browser sessions. Counting began when this shipped.">
+        <WebTraffic pal={pal} days={range} />
+      </Section>
+
       <Section title="The wall" sub="What a visitor actually finds when they open it.">
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
           <Tile label="Added" value={fmtNum(total(s('events_added')))} delta={trend(s('events_added'), 7)}

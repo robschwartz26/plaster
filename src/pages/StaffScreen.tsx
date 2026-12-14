@@ -121,7 +121,7 @@ interface PanelOpen {
 }
 
 const DEFAULT_OPEN_WORKER: PanelOpen = { preview: true, ingester: true, board: true, history: false, review: true, team: true, tools: false, analytics: false }
-const DEFAULT_OPEN_ADMIN:  PanelOpen = { preview: true, review: true, ingester: true, board: false, tools: true, team: true, history: false, analytics: true }
+const DEFAULT_OPEN_ADMIN:  PanelOpen = { preview: true, review: true, ingester: true, board: false, tools: true, team: true, history: false, analytics: false }
 
 function loadPanelOpen(key: string, defaults: PanelOpen): PanelOpen {
   try {
@@ -340,14 +340,20 @@ function StaffDashboard() {
   const defaultSizes = isAdmin ? DEFAULT_SIZES_ADMIN : DEFAULT_SIZES_WORKER
   const panelLabels = isAdmin ? PANEL_LABELS_ADMIN : PANEL_LABELS_WORKER
   // Optional panels are togglable extras; core panels are the always-default-open set
+  // 'analytics' belongs here. It was wired everywhere else when it was added --
+  // nav button, label, default size, min size, open-state key (v4: + analytics)
+  // -- but never added to this array, and this array is what the wide layout
+  // actually maps over. So the button toggled a state nothing rendered, and the
+  // analytics page was unreachable on a wide screen. Found while adding web
+  // traffic to it: the section was correct and simply had nowhere to appear.
   const resizablePanelOrder: PanelKey[] = isAdmin
-    ? ['review', 'ingester', 'board', 'tools', 'team']
+    ? ['review', 'ingester', 'board', 'analytics', 'tools', 'team']
     : ['ingester', 'board', 'history', 'team']
   const corePanelOrder: PanelKey[] = isAdmin
     ? ['review', 'ingester', 'tools', 'team']
     : ['ingester', 'board', 'team']
   const optionalPanels: PanelKey[] = isAdmin
-    ? ['board']
+    ? ['board', 'analytics']
     : ['history']
 
   const openResizable = resizablePanelOrder.filter(k => open[k])

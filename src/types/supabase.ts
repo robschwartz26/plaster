@@ -1269,6 +1269,37 @@ export type Database = {
           },
         ]
       }
+      site_visits: {
+        Row: {
+          created_at: string
+          device: string | null
+          id: number
+          path: string
+          platform: string
+          referrer_host: string | null
+          session_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          device?: string | null
+          id?: never
+          path: string
+          platform: string
+          referrer_host?: string | null
+          session_id: string
+        }
+        Update: {
+          created_at?: string
+          device?: string | null
+          id?: never
+          path?: string
+          platform?: string
+          referrer_host?: string | null
+          session_id?: string
+        }
+        Relationships: []
+      }
       sold_out_reports: {
         Row: {
           created_at: string | null
@@ -2158,6 +2189,22 @@ export type Database = {
       send_show_reminders: { Args: Record<PropertyKey, never>; Returns: number }
       show_limit: { Args: Record<PropertyKey, never>; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      site_traffic_breakdown: {
+        Args: { days?: number }
+        Returns: {
+          kind: string
+          label: string
+          visits: number
+        }[]
+      }
+      site_traffic_daily: {
+        Args: { days?: number }
+        Returns: {
+          day: string
+          sessions: number
+          visits: number
+        }[]
+      }
       social_diamond_row: {
         Args: { target_user_id: string }
         Returns: {

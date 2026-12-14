@@ -7,6 +7,7 @@ import { Capacitor } from '@capacitor/core'
 import { Keyboard } from '@capacitor/keyboard'
 import { StatusBar } from '@capacitor/status-bar'
 import { CapacitorUpdater } from '@capgo/capacitor-updater'
+import { recordVisit } from '@/lib/siteVisit'
 
 if (Capacitor.isNativePlatform()) {
   Keyboard.setAccessoryBarVisible({ isVisible: false }).catch(() => { /* silent */ })
@@ -21,6 +22,12 @@ if (Capacitor.isNativePlatform()) {
   // Without it, every OTA update auto-rolls-back on the next launch. (Both platforms.)
   CapacitorUpdater.notifyAppReady().catch(() => { /* web / plugin absent */ })
 }
+
+// One row per session, so Rob can see what the site's traffic actually is.
+// Fire-and-forget by construction: recordVisit never throws and never blocks
+// paint. Deliberately here rather than in a route effect -- a visit is an
+// arrival, not every screen someone then walks through.
+recordVisit(window.location.pathname)
 
 // Zoom is blocked declaratively (touch-action in index.css) and, on native iOS,
 // structurally (PlasterBridgeViewController pins the scroll view's zoom range to
