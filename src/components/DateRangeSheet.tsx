@@ -4,6 +4,10 @@ import { MAX_RANGE_DAYS, startOfDay, addDays, sameDay, MONTHS, formatRange } fro
 
 const DOW = ['S','M','T','W','T','F','S']
 
+// Same orange a Trivia event wears (categories.ts Trivia color2): a chosen
+// date reads as Plaster's own colour, not a second accent for one control.
+const PICK_ORANGE = '#fb923c'
+
 interface Props {
   initial: { from: Date; to: Date } | null
   onApply: (range: { from: Date; to: Date }) => void
@@ -111,7 +115,7 @@ export function DateRangeSheet({ initial, onApply, onClear, onClose }: Props) {
                 aria-label={`${MONTHS[d.getMonth()]} ${d.getDate()}`}
                 style={{
                   aspectRatio: '1', border: 'none', borderRadius: 0,   // sharp corners: date blocks are stamps
-                  background: on ? '#A855F7' : between ? 'rgba(168,85,247,0.22)' : 'transparent',
+                  background: on ? PICK_ORANGE : between ? 'rgba(251,146,60,0.22)' : 'transparent',
                   color: on ? '#fff' : (past || beyond) ? 'var(--fg-15)' : 'var(--fg)',
                   fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 15,
                   cursor: (past || beyond) ? 'default' : 'pointer',
@@ -147,7 +151,7 @@ export function DateRangeSheet({ initial, onApply, onClear, onClose }: Props) {
               aria-label="Show these dates"
               style={{
                 width: 38, height: 38, border: 'none',
-                background: resolved ? '#A855F7' : 'var(--fg-08)',
+                background: resolved ? PICK_ORANGE : 'var(--fg-08)',
                 color: resolved ? '#fff' : 'var(--fg-25)',
                 display: 'grid', placeItems: 'center', cursor: resolved ? 'pointer' : 'default',
               }}

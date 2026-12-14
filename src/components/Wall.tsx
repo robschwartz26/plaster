@@ -5,7 +5,6 @@ import { Search, SlidersHorizontal } from 'lucide-react'
 import { FilterBar } from './FilterBar'
 import { isHolidayEvent } from '@/lib/holiday'
 import { PosterGrid } from './PosterGrid'
-import { TrendingStrip } from './TrendingStrip'
 import { DateRangeSheet } from './DateRangeSheet'
 import { CalendarIcon } from './icons/CalendarIcon'
 import { startOfDay, formatRange } from '@/lib/dateRange'
@@ -24,6 +23,11 @@ import { CommunityWall } from '@/components/CommunityWall'
 
 const WALL_CACHE_KEY = 'wall-cache-v3' // v3: status-filtered — flush cached admin walls holding pending events
 const WALL_CACHE_TTL = 24 * 60 * 60 * 1000
+// The wall's date-picking accent: the same orange a Trivia event wears
+// (categories.ts Trivia color2), so a chosen date reads as Plaster's own
+// colour rather than a second accent invented for one control.
+const PICK_ORANGE = '#fb923c'
+
 const WALL_PAGE = 300 // events per fetch window (initial + each load-more page)
 // Slim select — ONLY the columns dbEventToWallEvent reads for wall rendering
 // (description and other long-text excluded; the 1-col info panel lazy-fetches
@@ -266,7 +270,7 @@ export function Wall() {
         display: 'grid', placeItems: 'center',
         width: 30, height: 30, padding: 0,
         background: 'none', border: 'none', cursor: 'pointer',
-        color: dateRange ? '#A855F7' : 'var(--fg-40)',
+        color: dateRange ? PICK_ORANGE : 'var(--fg-40)',
       }}
     >
       <CalendarIcon size={19} />
@@ -423,7 +427,7 @@ export function Wall() {
       })
   }, [user?.id])
 
-  // When deep-linking to an event (TrendingStrip tap, location.state), reset filters
+  // When deep-linking to an event (LINE UP trending tap, location.state), reset filters
   // so the target event is always visible in the filtered grid.
   useEffect(() => {
     if (!openEventId) return
@@ -658,9 +662,9 @@ export function Wall() {
       {dateRange && (
         <div style={{
           flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          gap: 10, padding: '7px 14px', background: 'rgba(168,85,247,0.12)',
+          gap: 10, padding: '7px 14px',
         }}>
-          <span style={{ fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 14, letterSpacing: '0.08em', color: 'var(--fg)' }}>
+          <span style={{ fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 14, letterSpacing: '0.08em', color: PICK_ORANGE }}>
             {formatRange(dateRange.from, dateRange.to)}
             <span style={{ color: 'var(--fg-40)', marginLeft: 8 }}>
               {rangeResults === null ? '…' : `${rangeResults.length} ${rangeResults.length === 1 ? 'show' : 'shows'}`}
@@ -692,7 +696,6 @@ export function Wall() {
         </button>
       )}
 
-      <TrendingStrip events={events} onOpenEvent={id => navigate(location.pathname, { state: { openEventId: id } })} />
 
       {communityOpen && profile?.home_neighborhood && profile?.home_sextant && (
         <CommunityWall
@@ -711,6 +714,7 @@ export function Wall() {
       ) : (
       <PosterGrid
         dateRightSlot={calendarButton}
+        onDateTap={() => setRangeOpen(true)}
         enableDesktopNav={desktopNav}
         events={shownEvents}
         activeFilter={activeFilter}

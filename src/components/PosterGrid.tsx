@@ -48,6 +48,8 @@ interface Props {
   onNearEnd?: () => void
   /** Right-aligned control for the date bar (the wall's calendar). */
   dateRightSlot?: React.ReactNode
+  /** Tapping the date blocks opens the wall's calendar. */
+  onDateTap?: () => void
   maxCols?: number // user pref: default AND ceiling for zoom-out (3-5)
 }
 
@@ -55,7 +57,7 @@ function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
 
-export function PosterGrid({ events, activeFilter, searchQuery = '', today, likedIds, onDayChange, onLike, onVenueTap, isAdminMode, onEventSaved, prevUrlMap, onUndoCrop, onConfirmCrop, onActiveCategoryChange, openEventId, onOpenEventHandled, enableDesktopNav, onNearEnd, dateRightSlot, maxCols = 5 }: Props) {
+export function PosterGrid({ events, activeFilter, searchQuery = '', today, likedIds, onDayChange, onLike, onVenueTap, isAdminMode, onEventSaved, prevUrlMap, onUndoCrop, onConfirmCrop, onActiveCategoryChange, openEventId, onOpenEventHandled, enableDesktopNav, onNearEnd, dateRightSlot, onDateTap, maxCols = 5 }: Props) {
   const [cols, setCols] = useState(maxCols)
   // Back-to-top affordance: appears in multi-col after ~3s of stillness once
   // scrolled a few screens down; hides again the moment scrolling resumes.
@@ -595,7 +597,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     <div className="relative flex flex-col flex-1 min-h-0">
       {/* Date indicator — sticky above scroll area */}
       <div className="shrink-0 z-10" style={{ background: 'var(--bg)' }}>
-        <DateIndicator activeDay={activeDay} today={today} eventInfo={eventInfo} onVenueTap={onVenueTap} atDatePoster={atDatePoster} rightSlot={dateRightSlot} />
+        <DateIndicator activeDay={activeDay} today={today} eventInfo={eventInfo} onVenueTap={onVenueTap} atDatePoster={atDatePoster} rightSlot={dateRightSlot} onDateTap={onDateTap} />
       </div>
 
       {/* Scroll container */}

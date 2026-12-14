@@ -23,6 +23,10 @@ interface Props {
    *  the date you are looking at and the control that changes it sit together.
    *  Optional because MapScreen renders this bar too and wants nothing there. */
   rightSlot?: React.ReactNode
+  /** Tapping the date blocks opens the wall's calendar. Some people reach for
+   *  the date itself rather than hunt for an icon, so both work. Only wired on
+   *  the wall; the map passes nothing and the blocks stay inert there. */
+  onDateTap?: () => void
 }
 
 function formatDateBlocks(dateStr: string, today: string) {
@@ -71,7 +75,7 @@ const BLOCK_BASE: React.CSSProperties = {
   display: 'inline-block',
 }
 
-export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDatePoster, rightSlot }: Props) {
+export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDatePoster, rightSlot, onDateTap }: Props) {
   const { theme } = useTheme()
   // topbar style months (April=4, October=10) have an inverted top bar that reads
   // as continuous with the blank bar — same color in both cases, but kept explicit.
@@ -155,8 +159,18 @@ export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDateP
             // ── Date mode (2-5 col) ──────────────────────────────────
             (() => {
               const d = formatDateBlocks(activeDay, today)
+              const Wrap = onDateTap ? 'button' : 'div'
               return (
-                <>
+                <Wrap
+                  onClick={onDateTap}
+                  aria-label={onDateTap ? 'Pick dates' : undefined}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 6,
+                    background: 'none', border: 'none', padding: 0,
+                    font: 'inherit', textAlign: 'left',
+                    cursor: onDateTap ? 'pointer' : 'default',
+                  }}
+                >
                   {/* Future days stay quieter than today, but must remain
                       readable — grey-on-grey failed that. */}
                   <span
@@ -191,7 +205,7 @@ export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDateP
                   >
                     {d.dateLabel}
                   </span>
-                </>
+                </Wrap>
               )
             })()
           ) : null}
