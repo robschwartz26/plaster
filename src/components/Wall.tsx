@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Search, SlidersHorizontal } from 'lucide-react'
+import { Search, SlidersHorizontal, CalendarDays } from 'lucide-react'
 import { FilterBar } from './FilterBar'
 import { isHolidayEvent } from '@/lib/holiday'
 import { PosterGrid } from './PosterGrid'
 import { TrendingStrip } from './TrendingStrip'
+import { DateRangeSheet } from './DateRangeSheet'
+import { startOfDay, formatRange } from '@/lib/dateRange'
 import { PlasterHeader, headerIconBtn } from './PlasterHeader'
 import { PreferencesPanel } from './PreferencesPanel'
 
@@ -82,6 +84,12 @@ export function Wall() {
   // nothing. It returns ids; the rows are then fetched with this file's own
   // EVENT_SELECT so there is one definition of a wall event's shape.
   const [searchResults, setSearchResults] = useState<WallEvent[] | null>(null)
+  // Declared here, not beside their effect below: visibleEvents reads these
+  // and would hit the temporal dead zone otherwise.
+  const [dateRange, setDateRange] = useState<{ from: Date; to: Date } | null>(null)
+  const [rangeOpen, setRangeOpen] = useState(false)
+  const [rangeResults, setRangeResults] = useState<WallEvent[] | null>(null)
+
 
   // Recent queries, kept for the session. Typing is not monotonic -- people
   // overshoot and backspace, or clear and retype the same word a minute later
@@ -138,10 +146,10 @@ export function Wall() {
   // -- it is the old title-only matcher over a sixth of the catalog. Leaving
   // the wall alone until the real results land gives one clean transition.
   const visibleEvents = useMemo(
-    () => (searchResults ?? events).filter(e =>
+    () => (searchResults ?? rangeResults ?? events).filter(e =>
       !(e.category && wallPrefs.hiddenCats.includes(e.category)) &&
       matchesFilter(e, activeFilter, likedIds.has(e.id))),
-    [events, searchResults, activeFilter, likedIds, wallPrefs.hiddenCats],
+    [events, searchResults, rangeResults, activeFilter, likedIds, wallPrefs.hiddenCats],
   )
   // How many events the grid is allowed to MOUNT. Deliberately separate from
   // how many are loaded.
@@ -187,6 +195,55 @@ export function Wall() {
     if (wasSearchingRef.current && !searching) setRenderCap(WALL_PAGE)
     wasSearchingRef.current = searching
   }, [searching])
+
+  // Same reasoning for the date range: choosing or clearing one returns you to
+  // the top of a different wall, so a cap grown by earlier scrolling would
+  // make that change a needlessly large mount.
+  useEffect(() => { setRenderCap(WALL_PAGE) }, [dateRange])
+
+  // ── Looking ahead: a chosen day, or stretch of days ─────────────────────
+  //
+  // This CANNOT filter what is already loaded. The wall pages chronologically
+  // (WALL_PAGE at a time from now-6h), so a range three weeks out may sit
+  // entirely past the loaded page -- the same trap that made map deep links
+  // silently do nothing (2f2e09c). Filtering in memory would show an empty
+  // wall for a week that is actually full. So it asks Postgres directly, the
+  // way search does, and the answer is complete regardless of scroll depth.
+  useEffect(() => {
+    if (!dateRange) { setRangeResults(null); return }
+    let cancelled = false
+    ;(async () => {
+      // Never reach back past the wall's own cutoff: picking today should not
+      // surface shows that ended this afternoon.
+      const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000)
+      const fromTs = new Date(Math.max(startOfDay(dateRange.from).getTime(), cutoff.getTime()))
+      const toTs = new Date(dateRange.to); toTs.setHours(23, 59, 59, 999)
+      // Paged, not a single .limit(). A 30-day window is genuinely large --
+      // measured at 622 events on 2026-12-13, against a WALL_PAGE of 300 --
+      // so one capped request would quietly return half the shows and leave
+      // the person planning around a wall that looks complete. Mounting is
+      // not a worry: the render window still only mounts renderCap of them.
+      const PAGE = 500
+      const CEILING = 4000           // 30 days could not plausibly exceed this
+      const rows: WallEventRow[] = []
+      for (let offset = 0; offset < CEILING; offset += PAGE) {
+        const { data, error } = await supabase
+          .from('events').select(EVENT_SELECT)
+          .gte('starts_at', fromTs.toISOString())
+          .lte('starts_at', toTs.toISOString())
+          .order('starts_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(offset, offset + PAGE - 1)
+        if (cancelled) return
+        if (error || !data) break
+        rows.push(...data)
+        if (data.length < PAGE) break
+      }
+      if (cancelled) return
+      setRangeResults(rows.map(dbEventToWallEvent))
+    })()
+    return () => { cancelled = true }
+  }, [dateRange])
 
   const [searchOpen, setSearchOpen] = useState(false)
   const [communityOpen, setCommunityOpen] = useState(false)
@@ -479,6 +536,17 @@ export function Wall() {
             <button
               style={{
                 ...headerIconBtn(),
+                background: (rangeOpen || dateRange) ? 'var(--fg-08)' : 'transparent',
+                color: dateRange ? '#A855F7' : undefined,
+              }}
+              onClick={() => setRangeOpen(v => !v)}
+              aria-label={dateRange ? `Dates: ${formatRange(dateRange.from, dateRange.to)}` : 'Pick dates'}
+            >
+              <CalendarDays size={16} />
+            </button>
+            <button
+              style={{
+                ...headerIconBtn(),
                 background: searchOpen ? 'var(--fg-08)' : 'transparent',
               }}
               onClick={() => setSearchOpen(v => !v)}
@@ -565,6 +633,55 @@ export function Wall() {
         large={wallPrefs.chipSize === 'large'}
         showHoliday={hasHoliday}
       />
+
+      {rangeOpen && (
+        <DateRangeSheet
+          initial={dateRange}
+          onApply={r => setDateRange(r)}
+          onClear={() => setDateRange(null)}
+          onClose={() => setRangeOpen(false)}
+        />
+      )}
+
+      {/* While a range is on, say so and offer the way out. Without this the
+          wall is simply shorter than expected with nothing explaining why --
+          the same silent-wrongness we spent tonight hunting. */}
+      {dateRange && (
+        <div style={{
+          flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+          gap: 10, padding: '7px 14px', background: 'rgba(168,85,247,0.12)',
+        }}>
+          <span style={{ fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 14, letterSpacing: '0.08em', color: 'var(--fg)' }}>
+            {formatRange(dateRange.from, dateRange.to)}
+            <span style={{ color: 'var(--fg-40)', marginLeft: 8 }}>
+              {rangeResults === null ? '…' : `${rangeResults.length} ${rangeResults.length === 1 ? 'show' : 'shows'}`}
+            </span>
+          </span>
+          <button
+            onClick={() => setDateRange(null)}
+            style={{ background: 'none', border: 'none', padding: '2px 4px', cursor: 'pointer', color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 12 }}
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {import.meta.env.DEV && (
+        <button
+          onClick={() => {
+            const f = new Date(); f.setDate(f.getDate() + 3)
+            const t = new Date(); t.setDate(t.getDate() + 10)
+            setDateRange({ from: startOfDay(f), to: startOfDay(t) })
+          }}
+          style={{
+            position: 'fixed', left: 8, bottom: 96, zIndex: 50,
+            padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
+            color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
+          }}
+        >
+          DEV: +3→+10 days
+        </button>
+      )}
 
       <TrendingStrip events={events} onOpenEvent={id => navigate(location.pathname, { state: { openEventId: id } })} />
 
