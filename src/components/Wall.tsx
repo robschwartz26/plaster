@@ -651,7 +651,6 @@ export function Wall() {
         <DateRangeSheet
           initial={dateRange}
           onApply={r => setDateRange(r)}
-          onClear={() => setDateRange(null)}
           onClose={() => setRangeOpen(false)}
         />
       )}

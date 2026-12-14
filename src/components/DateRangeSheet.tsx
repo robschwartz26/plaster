@@ -11,7 +11,6 @@ const PICK_ORANGE = '#fb923c'
 interface Props {
   initial: { from: Date; to: Date } | null
   onApply: (range: { from: Date; to: Date }) => void
-  onClear: () => void
   onClose: () => void
 }
 
@@ -29,7 +28,7 @@ interface Props {
  * visible before you act on it, which is the difference between a wall and a
  * trapdoor.
  */
-export function DateRangeSheet({ initial, onApply, onClear, onClose }: Props) {
+export function DateRangeSheet({ initial, onApply, onClose }: Props) {
   const today = startOfDay(new Date())
   const [month, setMonth] = useState(() => {
     const base = initial?.from ?? today
@@ -136,15 +135,18 @@ export function DateRangeSheet({ initial, onApply, onClear, onClose }: Props) {
               : 'Pick a day, or a stretch of days'}
           </div>
           <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-            {initial && (
-              <button
-                onClick={() => { onClear(); onClose() }}
-                aria-label="Clear dates"
-                style={{ width: 38, height: 38, border: '1px solid var(--fg-25)', background: 'transparent', color: 'var(--fg-55)', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
-              >
-                <X size={16} />
-              </button>
-            )}
+            {/* Always present, next to the arrow: leaving should be as plain as
+                confirming. Tapping the backdrop closes it too, but that is a
+                thing you have to know -- an X is a thing you can see. It only
+                dismisses; clearing an active range is the bar's Clear, so the
+                two jobs never share one control. */}
+            <button
+              onClick={onClose}
+              aria-label="Close calendar"
+              style={{ width: 38, height: 38, border: '1px solid var(--fg-25)', background: 'transparent', color: 'var(--fg-55)', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+            >
+              <X size={18} />
+            </button>
             <button
               onClick={() => resolved && (onApply(resolved), onClose())}
               disabled={!resolved}
