@@ -1,12 +1,13 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Search, SlidersHorizontal, CalendarDays } from 'lucide-react'
+import { Search, SlidersHorizontal } from 'lucide-react'
 import { FilterBar } from './FilterBar'
 import { isHolidayEvent } from '@/lib/holiday'
 import { PosterGrid } from './PosterGrid'
 import { TrendingStrip } from './TrendingStrip'
 import { DateRangeSheet } from './DateRangeSheet'
+import { CalendarIcon } from './icons/CalendarIcon'
 import { startOfDay, formatRange } from '@/lib/dateRange'
 import { PlasterHeader, headerIconBtn } from './PlasterHeader'
 import { PreferencesPanel } from './PreferencesPanel'
@@ -253,6 +254,25 @@ export function Wall() {
 
   const { user, isAdmin, profile } = useAuth()
   const { requireAuth } = useGuestGate()
+  // The calendar sits at the right of the DATE bar, not up in the header.
+  // Rob's call, and the better one: the bar already says which day you are
+  // looking at, so the control that changes it belongs in the same line of
+  // sight rather than three rows above among the unrelated tools.
+  const calendarButton = (
+    <button
+      onClick={() => setRangeOpen(v => !v)}
+      aria-label={dateRange ? `Dates: ${formatRange(dateRange.from, dateRange.to)}` : 'Pick dates'}
+      style={{
+        display: 'grid', placeItems: 'center',
+        width: 30, height: 30, padding: 0,
+        background: 'none', border: 'none', cursor: 'pointer',
+        color: dateRange ? '#A855F7' : 'var(--fg-40)',
+      }}
+    >
+      <CalendarIcon size={19} />
+    </button>
+  )
+
   const navigate = useNavigate()
   const location = useLocation()
   const openEventId = (location.state as { openEventId?: string } | null)?.openEventId ?? null
@@ -536,17 +556,6 @@ export function Wall() {
             <button
               style={{
                 ...headerIconBtn(),
-                background: (rangeOpen || dateRange) ? 'var(--fg-08)' : 'transparent',
-                color: dateRange ? '#A855F7' : undefined,
-              }}
-              onClick={() => setRangeOpen(v => !v)}
-              aria-label={dateRange ? `Dates: ${formatRange(dateRange.from, dateRange.to)}` : 'Pick dates'}
-            >
-              <CalendarDays size={16} />
-            </button>
-            <button
-              style={{
-                ...headerIconBtn(),
                 background: searchOpen ? 'var(--fg-08)' : 'transparent',
               }}
               onClick={() => setSearchOpen(v => !v)}
@@ -701,6 +710,7 @@ export function Wall() {
         </div>
       ) : (
       <PosterGrid
+        dateRightSlot={calendarButton}
         enableDesktopNav={desktopNav}
         events={shownEvents}
         activeFilter={activeFilter}

@@ -1,3 +1,4 @@
+import type React from 'react'
 import { useTheme } from '@/hooks/useTheme'
 
 
@@ -18,6 +19,10 @@ interface Props {
   eventInfo?: EventInfo | null // when set, show event details instead of date
   onVenueTap?: (venueId: string) => void
   atDatePoster?: { month: number } | null // when set (1-col on a DatePoster), show blank bar
+  /** Right-aligned control for this bar. The wall puts its calendar here, so
+   *  the date you are looking at and the control that changes it sit together.
+   *  Optional because MapScreen renders this bar too and wants nothing there. */
+  rightSlot?: React.ReactNode
 }
 
 function formatDateBlocks(dateStr: string, today: string) {
@@ -66,7 +71,7 @@ const BLOCK_BASE: React.CSSProperties = {
   display: 'inline-block',
 }
 
-export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDatePoster }: Props) {
+export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDatePoster, rightSlot }: Props) {
   const { theme } = useTheme()
   // topbar style months (April=4, October=10) have an inverted top bar that reads
   // as continuous with the blank bar — same color in both cases, but kept explicit.
@@ -191,6 +196,11 @@ export function DateIndicator({ activeDay, today, eventInfo, onVenueTap, atDateP
             })()
           ) : null}
         </div>
+        {rightSlot && (
+          <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            {rightSlot}
+          </div>
+        )}
     </div>
   )
 }
