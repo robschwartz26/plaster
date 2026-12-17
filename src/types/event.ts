@@ -23,6 +23,8 @@ export interface WallEvent {
   sold_out_report_count?: number
   show_times?: string[] | null
   artist_name?: string | null
+  // Set by the ingester (migration 154). Null = fall back to heuristics.
+  title_kind?: 'performer' | 'occasion' | null
   trending_score: number
   recurrence_group_id?: string | null
   // Set in the Review queue; seeded from the title on insert (migration 112).

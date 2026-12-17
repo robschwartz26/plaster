@@ -10,7 +10,7 @@ export type WallEventRow = Pick<DbEvent,
   | 'id' | 'title' | 'venue_id' | 'starts_at' | 'category' | 'poster_url'
   | 'fill_frame' | 'focal_x' | 'focal_y' | 'poster_offset_x' | 'poster_offset_y'
   | 'view_count' | 'like_count' | 'sold_out' | 'cancelled' | 'sold_out_report_count'
-  | 'show_times' | 'trending_score' | 'recurrence_group_id' | 'artist_name'
+  | 'show_times' | 'trending_score' | 'recurrence_group_id' | 'artist_name' | 'title_kind'
   | 'is_holiday' | 'time_tbd' | 'venues'
 >
 
@@ -39,6 +39,7 @@ export function dbEventToWallEvent(e: WallEventRow): WallEvent {
     sold_out_report_count: e.sold_out_report_count ?? 0,
     show_times: e.show_times ?? null,
     artist_name: e.artist_name ?? null,
+    title_kind: (e.title_kind as 'performer' | 'occasion' | null) ?? null,
     trending_score: Number(e.trending_score ?? 0),
     recurrence_group_id: e.recurrence_group_id ?? null,
     is_holiday: e.is_holiday ?? null,

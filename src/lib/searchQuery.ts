@@ -23,6 +23,9 @@ interface QueryEvent {
   category: string
   venue_name?: string
   artist_name?: string | null
+  // Set by the ingester, or by scripts/backfill-artist-name.mjs. When present
+  // these are an ANSWER and the heuristics below defer to them entirely.
+  title_kind?: 'performer' | 'occasion' | null
   recurrence_group_id?: string | null
 }
 
@@ -67,7 +70,7 @@ function stripNoise(s: string): string {
 
 /** The title with attendance noise removed. Used for Google and for display. */
 export function cleanTitle(e: QueryEvent): string {
-  const raw = (e.artist_name && e.artist_name.trim()) || e.title || ''
+  const raw = e.title || ''
   let t = stripNoise(raw)
   // "Da Tweekaz at The Get Down" -> "Da Tweekaz", but only when the tail really
   // is this event's venue, so "Live at Pompeii" survives intact.
@@ -81,6 +84,11 @@ export function cleanTitle(e: QueryEvent): string {
 
 /** Just the headliner: no support acts, no tour name. What a catalogue wants. */
 export function headliner(e: QueryEvent): string {
+  // A recorded act beats anything a regex can recover from a title -- it is
+  // frequently a name the title never contained ("Night Vision" is DJ Kyle
+  // Reese), which is the whole reason the column exists.
+  const named = (e.artist_name || '').trim()
+  if (named) return named
   let t = cleanTitle(e).replace(LEAD_IN, '')
   t = t.replace(TOUR_TAIL, '')
   t = t.replace(SUPPORT, '')
@@ -93,6 +101,8 @@ export function headliner(e: QueryEvent): string {
  * query shape and which discs are worth showing at all.
  */
 export function isEventShaped(e: QueryEvent): boolean {
+  if (e.title_kind === 'occasion') return true
+  if (e.title_kind === 'performer') return false
   const t = cleanTitle(e)
   if (ALWAYS_EVENT.has(e.category)) return true
   if (EVENT_WORDS.test(t)) return true
@@ -139,11 +149,14 @@ export function discsFor(e: QueryEvent): Disc[] {
   if (!KNOWN.has(cat)) return []
   const musical = cat === 'Live Music' || cat === 'Jazz' || cat === 'Classical' || cat === 'Dance'
   const event = isEventShaped(e)
-  const out: Disc[] = []
+  const named = !!(e.artist_name || '').trim()
   // A catalogue search only makes sense for something with a catalogue. Looking
-  // up "Trivia Night" on Spotify returns noise, so we do not offer it.
-  if (musical && !event) out.push('spotify')
-  if (cat === 'Film' || ((cat === 'Comedy' || cat === 'Drag') && !event) || (musical && !event)) out.push('youtube')
+  // up "Trivia Night" on Spotify returns noise -- but a club night with a named
+  // resident DJ is a different case, and that DJ does have a page.
+  const searchable = !event || named
+  const out: Disc[] = []
+  if (musical && searchable) out.push('spotify')
+  if (cat === 'Film' || ((cat === 'Comedy' || cat === 'Drag') && searchable) || (musical && searchable)) out.push('youtube')
   out.push('google')
   return out
 }
