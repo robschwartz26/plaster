@@ -189,7 +189,7 @@ const run = async () => {
   const logPath = path.join(logDir, `artist-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jsonl`)
   const log = fs.createWriteStream(logPath, { flags: 'a' })
 
-  let changed = 0, skippedLow = 0, failed = 0
+  let changed = 0, skippedLow = 0, failed = 0, noAnswer = 0, needsTitleKind = 0
   let tokensIn = 0, tokensOut = 0
 
   for (let i = 0; i < todo.length; i += BATCH) {
@@ -219,7 +219,17 @@ const run = async () => {
       const patch = {}
       if (artist && (FORCE || !(e.artist_name || '').trim())) patch.artist_name = artist
       if (HAS_TITLE_KIND && kind && (FORCE || !e.title_kind)) patch.title_kind = kind
-      if (!Object.keys(patch).length) continue
+      if (!Object.keys(patch).length) {
+        // Say so rather than passing over it in silence. Almost always this is
+        // an occasion with a rotating lineup -- correctly nobody to name -- and
+        // without title_kind there is then nothing to store, so the row keeps
+        // falling back to the heuristics. That is exactly what migration 154
+        // fixes, and the count below is how much it is worth.
+        noAnswer++
+        if (!HAS_TITLE_KIND && kind === 'occasion') needsTitleKind++
+        console.log(`  none       ${(kind || '?').padEnd(9)} ${'(nobody named)'.padEnd(28)} <- ${e.title.slice(0, 40)}`)
+        continue
+      }
 
       // The log is written BEFORE the database, so a run that dies halfway
       // still leaves a complete record of what it had decided to do.
@@ -241,7 +251,8 @@ const run = async () => {
   }
 
   log.end()
-  console.log(`\n${APPLY ? 'written' : 'would write'}: ${changed}   skipped (low confidence): ${skippedLow}   failed: ${failed}`)
+  console.log(`\n${APPLY ? 'written' : 'would write'}: ${changed}   nothing to store: ${noAnswer}   skipped (low confidence): ${skippedLow}   failed: ${failed}`)
+  if (needsTitleKind) console.log(`of those, ${needsTitleKind} are occasions that WOULD be recorded if migration 154 were applied`)
   console.log(`tokens: ${tokensIn} in / ${tokensOut} out`)
   console.log(`log: ${logPath}`)
   if (!APPLY) console.log('\nDRY RUN -- nothing was written. Re-run with --apply once the log above looks right.')
