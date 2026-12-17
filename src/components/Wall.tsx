@@ -17,6 +17,7 @@ import { useWallPrefs } from '@/lib/wallPrefs'
 import { supabase } from '@/lib/supabase'
 import { dbEventToWallEvent, type WallEventRow } from '@/lib/adapters'
 import { type WallEvent } from '@/types/event'
+import { discsFor, queryFor, isEventShaped } from '@/lib/searchQuery'
 import { useAuth } from '@/contexts/AuthContext'
 import { useGuestGate } from '@/components/GuestGate'
 import { CommunityWall } from '@/components/CommunityWall'
@@ -692,6 +693,35 @@ export function Wall() {
           }}
         >
           DEV: +3→+10 days
+        </button>
+      )}
+
+      {import.meta.env.DEV && (
+        <button
+          onClick={() => {
+            // Prints what every visible poster's discs will actually search for,
+            // so a bad query is visible here instead of in Google's results.
+            const rows = visibleEvents.slice(0, 60).map(ev => {
+              const discs = discsFor(ev)
+              return {
+                title: ev.title,
+                venue: ev.venue_name,
+                category: ev.category,
+                kind: isEventShaped(ev) ? 'event' : 'performer',
+                discs: discs.join('+') || '(none)',
+                ...Object.fromEntries(discs.map(d => [d, queryFor(ev, d)])),
+              }
+            })
+            console.table(rows)
+            console.log('[plaster] search queries for', rows.length, 'visible posters')
+          }}
+          style={{
+            position: 'fixed', left: 8, bottom: 124, zIndex: 50,
+            padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
+            color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
+          }}
+        >
+          DEV: search queries
         </button>
       )}
 

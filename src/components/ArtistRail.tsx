@@ -6,55 +6,14 @@ import type { WallEvent } from '@/types/event'
 // after ~6s. Discs carry data-artist-rail so PosterCard's gesture guard ignores taps
 // on them (no stolen swipe / double-tap-like). Universal search links only.
 
-type Disc = 'spotify' | 'youtube' | 'google'
-const RAIL_CONFIG: Record<string, Disc[]> = {
-  'Live Music': ['spotify', 'youtube', 'google'],
-  'Jazz':       ['spotify', 'youtube', 'google'],
-  'Classical':  ['spotify', 'youtube', 'google'],
-  'Dance':      ['spotify', 'youtube', 'google'],
-  'Comedy':     ['youtube', 'google'],
-  'Drag':       ['youtube', 'google'],   // performers have real YT presence
-  'Film':       ['youtube', 'google'],   // YouTube search = the trailer
-  'Theater':    ['google'],
-  'Burlesque':  ['google'],
-  'Art':        ['google'],
-  'Literary':   ['google'],
-  'Spoken':     ['google'],
-  'Trivia':     ['google'],
-  'Karaoke':    ['google'],
-  'Festivals':  ['google'],  // festival name → google lands on the fest site/lineup
-  'Markets':    ['google'],  // market name → hours/vendors/site
-  'Other':      ['google'],
-}
-export function hasRail(category: string | null | undefined): boolean {
-  return !!category && category in RAIL_CONFIG
-}
-function cleanArtist(e: WallEvent): string {
-  const raw = (e.artist_name && e.artist_name.trim()) || e.title || ''
-  return raw
-    .replace(/\s*[([]\s*sold[\s-]?out\s*[)\]]/gi, '')
-    .replace(/\bsold[\s-]?out\b\s*[:\-–]?\s*/gi, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-// Google gets a genre qualifier so the search lands on the right person —
-// "…band" for musicians, "…comedian" for comedy (not "John Mulaney band").
-const GOOGLE_SUFFIX: Record<string, string> = {
-  'Live Music': 'band', 'Jazz': 'jazz', 'Classical': 'classical', 'Dance': 'band',
-  'Comedy': 'comedian', 'Drag': 'drag queen', 'Theater': 'play Portland',
-  'Burlesque': 'burlesque', 'Film': 'film', 'Art': 'artist', 'Literary': 'author',
-  'Spoken': 'poet', 'Trivia': 'trivia Portland', 'Karaoke': 'Portland',
-  'Other': 'Portland',
-}
-const HREF: Record<Disc, (q: string, category: string) => string> = {
-  spotify: q => `https://open.spotify.com/search/${encodeURIComponent(q)}`,
-  youtube: q => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
-  google:  (q, category) => `https://www.google.com/search?q=${encodeURIComponent(`${q} ${GOOGLE_SUFFIX[category] ?? 'band'}`)}`,
-}
+import { discsFor, queryFor, cleanTitle, HREF, type Disc } from '@/lib/searchQuery'
+
+export { hasRail } from '@/lib/searchQuery'
 
 // Discs are always paper-and-ink, NOT theme-aware: a black disc on the dark night
 // poster disappears, so we pin the day colors (cream paper #f0ece3 + ink #0c0b0b)
 // in both themes.
+const DISC_NAME: Record<Disc, string> = { spotify: 'Spotify', youtube: 'YouTube', google: 'Google' }
 const PAPER = '#f0ece3'
 const INK = '#0c0b0b'
 const svgBase = { width: 17, height: 17, viewBox: '0 0 26 26', fill: 'none', stroke: INK, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -109,9 +68,12 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
     return () => window.removeEventListener('plaster-tour-cmd', onCmd)
   }, [])
 
-  const discs = RAIL_CONFIG[event.category] ?? []
-  const q = cleanArtist(event)
-  if (discs.length === 0 || !q) return null
+  // Which discs, and what each one searches for, are decided per EVENT rather
+  // than per category: a DJ night and a touring band are both 'Dance' or
+  // 'Live Music', but only one of them is on Spotify. See lib/searchQuery.ts.
+  const discs = discsFor(event)
+  const label = cleanTitle(event)
+  if (discs.length === 0 || !label) return null
 
   return (
     <div data-artist-rail {...(tourAnchor ? { 'data-tour': 'discovery' } : {})} style={{
@@ -123,10 +85,10 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
         <a
           key={kind}
           data-artist-rail
-          href={HREF[kind](q, event.category)}
+          href={HREF[kind](queryFor(event, kind))}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`Search this artist on ${kind}`}
+          aria-label={`Look up ${label} on ${DISC_NAME[kind]}`}
           style={{
             pointerEvents: visible ? 'auto' : 'none',
             width: 36, height: 36, borderRadius: '50%',
