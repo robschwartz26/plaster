@@ -45,6 +45,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
 const APPLY = argv.includes('--apply')
 const FORCE = argv.includes('--force')
+// --unclassified: only rows with no title_kind yet (e.g. the low-confidence
+// skips of an earlier run). Without it, classified occasions with no act are
+// re-sent too, and pay for an answer they already have.
+const UNCLASSIFIED = argv.includes('--unclassified')
 const ALL_TIME = argv.includes('--all')   // default: today forward only
 const planArg = argv.indexOf('--apply-plan')
 const APPLY_PLAN = planArg >= 0 ? argv[planArg + 1] : null
@@ -133,13 +137,16 @@ const INSTRUCTIONS = `For each event decide what its TITLE actually names, using
 Return JSON only, no prose:
 {"results":[{"i":0,"kind":"performer"|"occasion","artist_name":string|null,"confidence":"high"|"low"}]}
 
-kind "performer" -- the title names the act people are coming to see (a band, DJ,
-  comedian, or film). artist_name is that act, WITHOUT the tour name or support bill.
-kind "occasion"  -- the title names a recurring night, party, market, quiz, festival
-  or series.
+kind "performer" -- the title names who or what people are coming to see: a band, DJ,
+  comedian or ensemble, or a specific production -- a film, play, musical, ballet or
+  opera. artist_name is that act WITHOUT the tour name or support bill; for a
+  production it is the production's title, cleaned the same way; for a concert
+  programme it is the performing ensemble or soloist when one is named.
+kind "occasion"  -- the title names a recurring night, party, market, quiz, festival,
+  class, holiday show or series.
 
 artist_name: the one named act for this date, taken from the description when the
-  title does not carry it (a resident DJ, a host). null when the lineup rotates or
+  title does not carry it (a resident DJ, a featured musician). null when the lineup rotates or
   nobody is named -- an "occasion" very often has null here, and that is correct.
 
 Two traps:
@@ -147,6 +154,7 @@ Two traps:
     "House of Bey: A Beyonce Celebration" -> occasion, artist_name null.
   - When a promoter precedes the act ("Spend The Night Presents: Ben UFO"), the
     artist is the act -- "Ben UFO" -- never the promoter.
+  - An organizer or host who is not performing is NOT the act.
 
 Use confidence "low" when the description does not settle it; low-confidence rows
 are reported but never written.
@@ -203,7 +211,7 @@ const run = async () => {
   const all = await fetchEvents()
   const todo = all
     .filter(e => (e.description || '').trim())
-    .filter(e => FORCE || !(e.artist_name || '').trim() || (HAS_TITLE_KIND && !e.title_kind))
+    .filter(e => UNCLASSIFIED ? !e.title_kind : (FORCE || !(e.artist_name || '').trim() || (HAS_TITLE_KIND && !e.title_kind)))
     .slice(0, LIMIT)
 
   console.log(`${ALL_TIME ? 'all time' : 'today forward'}: ${all.length}  |  needing an answer ${todo.length}  |  mode ${APPLY ? 'APPLY' : 'DRY RUN'}\n`)

@@ -169,6 +169,13 @@ function venueRedundant(title: string, venue: string): boolean {
   return t.includes(v) || v.includes(t)
 }
 
+const fold = (x: string) =>
+  x.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+function normalizedIncludes(hay: string, needle: string): boolean {
+  const n = fold(needle)
+  return !!n && ` ${fold(hay)} `.includes(` ${n} `)
+}
+
 export function googleQuery(e: QueryEvent): string {
   const venue = (e.venue_name || '').trim()
   if (isEventShaped(e)) {
@@ -198,8 +205,19 @@ export function googleQuery(e: QueryEvent): string {
   //
   // The subject is the named act when there is one (it is often a name the
   // title never contained) and the cleaned headliner when there is not.
-  const subject = (e.artist_name || '').trim() || headliner(e)
+  // Usually the act IS what the poster says ("almost monday", "Avenue Q") and
+  // is the subject. But when the act came from the description and is not in
+  // the title -- the Oregon Symphony playing "Ravel's Bolero" -- the title is
+  // the specific thing: searching the act alone would give every one of the
+  // symphony's ~20 concerts the same query. Keep the title, add the act.
+  const named = (e.artist_name || '').trim()
+  const fromTitle = headliner({ ...e, artist_name: null })
+  // (A title past ten words is usually a festival bill or a typo-ridden
+  // listing; the clean act name is the better anchor there.)
+  const titled = !!named && !normalizedIncludes(e.title, named) && fromTitle.split(/\s+/).length <= 10
+  const subject = titled ? fromTitle : (named || fromTitle)
   const parts = [subject.split(/\s+/).length > 7 ? subject : `"${subject}"`]
+  if (titled) parts.push(named)
   if (!venueRedundant(subject, venue)) parts.push(venue)
   parts.push(CITY)
   return parts.join(' ')
