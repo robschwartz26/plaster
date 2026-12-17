@@ -201,9 +201,26 @@ export function googleQuery(e: QueryEvent): string {
     parts.push(CITY)
     return parts.join(' ')
   }
+  // A NAMED act is searched on its own. Someone tapping Google on a poster is
+  // asking who this is, and pinning that to one venue biases the results
+  // toward a ticket listing for a single night instead of the act itself.
+  const named = (e.artist_name || '').trim()
+  if (named) {
+    const genre = GENRE[e.category]
+    return genre ? `${named} ${genre}` : `${named} ${CITY}`
+  }
+
+  // With no named act the title is carrying the whole search, and a title very
+  // often cannot: "Paint Your Own Holiday Cards" with a genre word appended
+  // went looking for craft-kit designers and found three strangers. What it
+  // needed was the brewery it is happening in. So anchor it, exactly as an
+  // occasion is anchored -- the venue is the thing that makes a generic title
+  // into a real search.
   const h = headliner(e)
-  const genre = GENRE[e.category]
-  return genre ? `${h} ${genre}` : `${h} ${CITY}`
+  const parts = [h.split(/\s+/).length > 7 ? h : `"${h}"`]
+  if (!venueRedundant(h, venue)) parts.push(venue)
+  parts.push(CITY)
+  return parts.join(' ')
 }
 
 export const HREF: Record<Disc, (q: string) => string> = {
