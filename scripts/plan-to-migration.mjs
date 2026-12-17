@@ -63,9 +63,12 @@ const sql = `-- Backfill artist_name and title_kind for upcoming events.
 --
 -- coalesce means an existing value always wins: this fills blanks and never
 -- overwrites an answer that is already there, so it is safe to re-run.
+-- An EMPTY artist_name counts as blank: an earlier title-only backfill wrote ''
+-- to mean "looked, found no act", and a plain coalesce would have let that
+-- stale non-answer veto a better reading of the description.
 
 update events e set
-  artist_name = coalesce(e.artist_name, v.artist_name),
+  artist_name = coalesce(nullif(e.artist_name, ''), v.artist_name),
   title_kind  = coalesce(e.title_kind,  v.title_kind)
 from (values
 ${values}

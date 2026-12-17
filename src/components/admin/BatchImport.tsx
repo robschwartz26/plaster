@@ -55,6 +55,7 @@ interface BatchRow {
   time: string
   description: string
   artist_name?: string
+  title_kind?: 'performer' | 'occasion'
   category: Category
   venue_id: string
   venue_name: string
@@ -191,6 +192,7 @@ export function BatchImport({ staffMode = false }: { staffMode?: boolean } = {})
           status: 'done',
           title: result.title, date: result.date, time: result.time, description: result.description,
           artist_name: result.artist_name || '',
+          title_kind: result.title_kind,
           category: result.category, venue_id, venue_name: result.venue_name,
           suggested_venue_id: suggested?.id, suggested_venue_name: suggested?.name,
           sold_out: result.sold_out ?? false, crop: result.crop,
@@ -229,7 +231,7 @@ export function BatchImport({ staffMode = false }: { staffMode?: boolean } = {})
         if (!startDate) throw new Error(`${r.title}: unreadable date/time`)
         const { error: ee } = await supabaseAdmin.from('events').insert({
           venue_id: r.venue_id, title: r.title, category: r.category, poster_url: urlData.publicUrl,
-          neighborhood: venue?.neighborhood ?? '', address: venue?.address ?? '', description: r.description, artist_name: r.artist_name || null,
+          neighborhood: venue?.neighborhood ?? '', address: venue?.address ?? '', description: r.description, artist_name: r.artist_name || null, title_kind: r.title_kind ?? null,
           view_count: 0, like_count: 0, fill_frame: false, focal_x: 0.5, focal_y: 0.5, sold_out: r.sold_out,
           time_tbd: !r.time,
           source_url: null, ai_confidence: r.confidence ? (confidenceMap[r.confidence] ?? null) : null, flag_note: null,
