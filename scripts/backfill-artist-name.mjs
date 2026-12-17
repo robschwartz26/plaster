@@ -46,6 +46,8 @@ const argv = process.argv.slice(2)
 const APPLY = argv.includes('--apply')
 const FORCE = argv.includes('--force')
 const ALL_TIME = argv.includes('--all')   // default: today forward only
+const planArg = argv.indexOf('--apply-plan')
+const APPLY_PLAN = planArg >= 0 ? argv[planArg + 1] : null
 const limitArg = argv.indexOf('--limit')
 const LIMIT = limitArg >= 0 ? parseInt(argv[limitArg + 1], 10) : Infinity
 const BATCH = 20          // events per model call
@@ -71,7 +73,7 @@ const ANTHROPIC = process.env.ANTHROPIC_API_KEY
 
 if (!SUPABASE_URL || !ANON) die('VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY missing from .env.local')
 if (!ANTHROPIC) die('ANTHROPIC_API_KEY missing from .env.local')
-if (APPLY && !SERVICE) {
+if ((APPLY || APPLY_PLAN) && !SERVICE) {
   die('--apply needs SUPABASE_SERVICE_KEY in the environment.\n' +
       '  It is intentionally absent from .env.local. Supply it for this one command:\n' +
       '    SUPABASE_SERVICE_KEY=... node scripts/backfill-artist-name.mjs --apply\n' +
@@ -173,8 +175,28 @@ async function classify(batch) {
   return { results: JSON.parse(json).results, usage: body.usage }
 }
 
+// ------------------------------------------------------- apply a saved plan
+async function applyPlan(file) {
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean)
+  console.log(`plan ${file}\nrows ${lines.length}\n`)
+  let ok = 0, failed = 0
+  for (const line of lines) {
+    const { id, title, now } = JSON.parse(line)
+    try {
+      await rest(`events?id=eq.${id}`, { method: 'PATCH', body: JSON.stringify(now), headers: { Prefer: 'return=minimal' } }, true)
+      ok++
+      if (ok % 100 === 0) process.stdout.write(`  … ${ok}/${lines.length}\n`)
+    } catch (err) {
+      failed++
+      console.error(`  FAILED ${id} (${String(title).slice(0, 40)}): ${err.message}`)
+    }
+  }
+  console.log(`\nwritten ${ok}   failed ${failed}`)
+}
+
 // -------------------------------------------------------------------- main
 const run = async () => {
+  if (APPLY_PLAN) return applyPlan(APPLY_PLAN)
   HAS_TITLE_KIND = await detectTitleKind()
   console.log(`title_kind column: ${HAS_TITLE_KIND ? 'present' : 'ABSENT (apply migration 154 to fill it too)'}`)
 
