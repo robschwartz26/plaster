@@ -390,7 +390,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
         const confidenceMap: Record<string, number> = { high: 95, medium: 65, low: 35 }
         const aiConfidence = extracted?.confidence ? (confidenceMap[extracted.confidence] ?? null) : null
         const baseRow = {
-          venue_id, title: form.title, category: form.category, poster_url, neighborhood: nbhd, address: form.address, description: form.description, artist_name: form.artist_name || null, view_count: 0, like_count: 0, fill_frame: fillFrame, focal_x: focalX, focal_y: focalY, sold_out: soldOut,
+          venue_id, title: form.title, category: form.category, poster_url, neighborhood: nbhd, address: form.address, description: form.description, artist_name: form.artist_name || null, title_kind: form.title_kind || null, view_count: 0, like_count: 0, fill_frame: fillFrame, focal_x: focalX, focal_y: focalY, sold_out: soldOut,
           time_tbd: timeTbd,
           source_url: sourceUrl.trim() || null,
           ai_confidence: aiConfidence,

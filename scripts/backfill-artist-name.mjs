@@ -45,6 +45,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
 const APPLY = argv.includes('--apply')
 const FORCE = argv.includes('--force')
+const ALL_TIME = argv.includes('--all')   // default: today forward only
 const limitArg = argv.indexOf('--limit')
 const LIMIT = limitArg >= 0 ? parseInt(argv[limitArg + 1], 10) : Infinity
 const BATCH = 20          // events per model call
@@ -109,11 +110,15 @@ async function detectTitleKind() {
 }
 
 async function fetchEvents() {
-  const cols = `id,title,category,description,artist_name${HAS_TITLE_KIND ? ',title_kind' : ''}`
+  const cols = `id,title,category,description,artist_name,starts_at${HAS_TITLE_KIND ? ',title_kind' : ''}`
   const out = []
   const PAGE = 500
+  // Past events are never searched from the wall, so classifying them is spend
+  // with no return. --all overrides if the back catalogue is ever wanted.
+  const today = new Date().toISOString().slice(0, 10)
+  const timeFilter = ALL_TIME ? '' : `&starts_at=gte.${today}`
   for (let offset = 0; offset < 10000; offset += PAGE) {
-    const rows = await rest(`events?select=${cols}&order=starts_at.desc&offset=${offset}&limit=${PAGE}`)
+    const rows = await rest(`events?select=${cols}${timeFilter}&order=starts_at.asc&offset=${offset}&limit=${PAGE}`)
     out.push(...rows)
     if (rows.length < PAGE) break
   }
@@ -179,7 +184,7 @@ const run = async () => {
     .filter(e => FORCE || !(e.artist_name || '').trim() || (HAS_TITLE_KIND && !e.title_kind))
     .slice(0, LIMIT)
 
-  console.log(`catalogue ${all.length}  |  needing an answer ${todo.length}  |  mode ${APPLY ? 'APPLY' : 'DRY RUN'}\n`)
+  console.log(`${ALL_TIME ? 'all time' : 'today forward'}: ${all.length}  |  needing an answer ${todo.length}  |  mode ${APPLY ? 'APPLY' : 'DRY RUN'}\n`)
   if (!todo.length) return console.log('Nothing to do.')
 
   // Logs go in a gitignored directory, not the repo root -- a backfill record

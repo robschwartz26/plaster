@@ -613,6 +613,7 @@ export type Database = {
           status: string
           time_tbd: boolean
           title: string
+          title_kind: string | null
           trending_score: number
           venue_id: string | null
           view_count: number
@@ -659,6 +660,7 @@ export type Database = {
           status?: string
           time_tbd?: boolean
           title: string
+          title_kind?: string | null
           trending_score?: number
           venue_id?: string | null
           view_count?: number
@@ -704,6 +706,7 @@ export type Database = {
           status?: string
           time_tbd?: boolean
           title?: string
+          title_kind?: string | null
           trending_score?: number
           venue_id?: string | null
           view_count?: number
