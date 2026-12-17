@@ -6,15 +6,20 @@
 //   performer  "The Wood Brothers"   "Ali Wong Live"   "Ed Bennett Quintet"
 //   event      "House Wednesdays"    "Trivia Night"    "Bingo"
 //
-// A genre word helps the first kind and actively hurts the second -- "House
-// Wednesday band" was the bug that started this: it is a DJ night, not a band,
-// and Google had to talk us out of our own query. What disambiguates an event
-// title is not its genre but WHERE IT HAPPENS, and the venue was sitting right
-// there on the event, unused. So: performers get a genre word, events get their
-// venue and city, and nothing gets the word "band" by accident.
+// "House Wednesday band" was the bug that started this: a DJ night searched as
+// a band, and Google had to talk us out of our own query. The fix is that each
+// disc has ONE job:
 //
-// Everything here is a pure function of the event so it can be checked against
-// the real catalogue rather than argued about -- see scripts/check-search.ts.
+//   Google            this event: "<act or title>" <venue> Portland
+//   Spotify, YouTube  the act, by name -- and only when there is an act. A
+//                     catalogue search for "Trivia Night" finds nothing.
+//
+// Which kind a title is, and who the act is, comes from title_kind and
+// artist_name when the ingester or the backfill has recorded them. The regexes
+// below are only the fallback for rows nobody has classified.
+//
+// Everything here is a pure function of the event, so it can be checked
+// against the real catalogue rather than argued about.
 
 export type Disc = 'spotify' | 'youtube' | 'google'
 
@@ -112,24 +117,6 @@ export function isEventShaped(e: QueryEvent): boolean {
   return false
 }
 
-// Genre word for a performer search. No entry means the category never takes
-// one. Notably absent: "band" as a catch-all, which is what produced
-// "House Wednesday band" and "Hollywood Farmers Market band".
-const GENRE: Record<string, string> = {
-  'Live Music': 'band',
-  'Jazz': 'jazz',
-  'Classical': 'classical',
-  'Dance': 'DJ',
-  'Comedy': 'comedian',
-  'Drag': 'drag performer',
-  'Theater': 'play',
-  'Burlesque': 'burlesque',
-  'Film': 'film',
-  'Art': 'artist',
-  'Literary': 'author',
-  'Spoken': 'poet',
-}
-
 const CITY = 'Portland'
 
 // Categories that get a rail at all. Unknown categories get none, as before --
@@ -201,24 +188,19 @@ export function googleQuery(e: QueryEvent): string {
     parts.push(CITY)
     return parts.join(' ')
   }
-  // A NAMED act is searched on its own. Someone tapping Google on a poster is
-  // asking who this is, and pinning that to one venue biases the results
-  // toward a ticket listing for a single night instead of the act itself.
-  const named = (e.artist_name || '').trim()
-  if (named) {
-    const genre = GENRE[e.category]
-    return genre ? `${named} ${genre}` : `${named} ${CITY}`
-  }
-
-  // With no named act the title is carrying the whole search, and a title very
-  // often cannot: "Paint Your Own Holiday Cards" with a genre word appended
-  // went looking for craft-kit designers and found three strangers. What it
-  // needed was the brewery it is happening in. So anchor it, exactly as an
-  // occasion is anchored -- the venue is the thing that makes a generic title
-  // into a real search.
-  const h = headliner(e)
-  const parts = [h.split(/\s+/).length > 7 ? h : `"${h}"`]
-  if (!venueRedundant(h, venue)) parts.push(venue)
+  // Google's job is THIS EVENT, for every poster. The other discs already
+  // answer "who is this act" -- Spotify and YouTube search the act by name --
+  // so Google searching the act alone just duplicated them, and dropped the
+  // venue from every poster that had a named act: 491 of 1,154 upcoming events
+  // once the backfill landed. Rob's instinct was that the venue makes these
+  // searches better, and it does: Google answers '"almost monday" McMenamins
+  // Crystal Ballroom Portland' with the show AND the band's own panel.
+  //
+  // The subject is the named act when there is one (it is often a name the
+  // title never contained) and the cleaned headliner when there is not.
+  const subject = (e.artist_name || '').trim() || headliner(e)
+  const parts = [subject.split(/\s+/).length > 7 ? subject : `"${subject}"`]
+  if (!venueRedundant(subject, venue)) parts.push(venue)
   parts.push(CITY)
   return parts.join(' ')
 }
