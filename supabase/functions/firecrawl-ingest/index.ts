@@ -321,6 +321,7 @@ interface RawEvent {
   venue_address: string  // scraped venue address (for new-venue intake pre-fill)
   venue_website: string  // scraped venue website (for new-venue intake pre-fill)
   artist_name: string    // clean headliner name for the media rail ('' if unknown)
+  title_kind?: 'performer' | 'occasion' | null  // what the title names (clipper captures only)
 }
 
 async function firecrawlExtract(url: string, now: number, maxOut: number): Promise<{ events: RawEvent[]; beyondHorizon: number; past: number }> {
@@ -992,6 +993,7 @@ serve(async (req) => {
           source_url: o.event_url || o.source_url || null,
           ai_confidence: typeof o.confidence === 'number' ? o.confidence : 90,
           artist_name: o.artist_name ?? null,
+          title_kind: o.title_kind ?? null,
           ...(seriesId ? { recurrence_group_id: seriesId } : {}),
         }
         const { data: ins, error: insErr } = await supabaseService.from('events')
@@ -1254,7 +1256,7 @@ serve(async (req) => {
           description: src.description, neighborhood: src.neighborhood, address: src.address,
           view_count: 0, like_count: 0, status: 'pending', sold_out: false,
           created_by: src.created_by ?? authedUser.id, source_url: sourceUrlForOccurrence(src.source_url, times[0]),
-          ai_confidence: src.ai_confidence ?? 90, artist_name: src.artist_name,
+          ai_confidence: src.ai_confidence ?? 90, artist_name: src.artist_name, title_kind: src.title_kind ?? null,
         }).select('id')
         if (!insErr2 && ins2?.[0]?.id) { added++; newIds.push(ins2[0].id as string); addedDates.push(pd); idx.add(key) }
       }
@@ -1390,6 +1392,7 @@ serve(async (req) => {
             raw_venue_address: ev.venue_address || null,
             raw_venue_website: ev.venue_website || null,
             artist_name: ev.artist_name?.trim() || null,
+            title_kind: ev.title_kind ?? null,
           }).select('id').maybeSingle()
           if (orphErr) { failed++; errors.push(`${ev.title}: ${orphErr.message}`) }
           else {
@@ -1422,6 +1425,7 @@ serve(async (req) => {
           source_url: ev.ticket_url || url,
           ai_confidence: 90,
           artist_name: ev.artist_name?.trim() || null,
+          title_kind: ev.title_kind ?? null,
           show_times: ev.show_times ?? null,
         }).select('id')
         if (insErr) { failed++; errors.push(`${ev.title}: ${insErr.message}`) }
@@ -1459,14 +1463,14 @@ serve(async (req) => {
       const KEY = Deno.env.get('ANTHROPIC_API_KEY')
       if (!KEY) throw new Error('ANTHROPIC_API_KEY secret not set')
 
-      const CLIP_FIELDS = `Respond with ONLY a JSON object (no fences): {"none": false, "title": string, "date": "YYYY-MM-DD", "year_printed": boolean, "time": string ("8:00 PM" style, "" if not shown), "venue_name": string, "venue_address": string, "category": string, "description": string, "sold_out": boolean}. category MUST be one of: ${CATEGORIES.join(', ')}. Today is ${portlandToday()}. year_printed: true ONLY if a 4-digit year is actually visible in the capture. If the year is not shown, set year_printed false and use any year in the date — the server derives the real year. If the printed year would place the event in the PAST, it is reused/stale artwork for a recurring event — use the next upcoming occurrence of that month and day instead. When BOTH a date inside poster artwork AND a date in the page's own listing text are visible, trust the LISTING date — reused poster art often carries a previous edition's date. description: 1–3 sentences using ONLY facts visible; plain prose. NEVER invent anything — empty string for anything not present. If no real single event is identifiable, respond {"none": true}.`
+      const CLIP_FIELDS = `Respond with ONLY a JSON object (no fences): {"none": false, "title": string, "date": "YYYY-MM-DD", "year_printed": boolean, "time": string ("8:00 PM" style, "" if not shown), "venue_name": string, "venue_address": string, "category": string, "description": string, "sold_out": boolean, "artist_name": string, "title_kind": "performer" or "occasion"}. category MUST be one of: ${CATEGORIES.join(', ')}. Today is ${portlandToday()}. year_printed: true ONLY if a 4-digit year is actually visible in the capture. If the year is not shown, set year_printed false and use any year in the date — the server derives the real year. If the printed year would place the event in the PAST, it is reused/stale artwork for a recurring event — use the next upcoming occurrence of that month and day instead. When BOTH a date inside poster artwork AND a date in the page's own listing text are visible, trust the LISTING date — reused poster art often carries a previous edition's date. description: 1–3 sentences using ONLY facts visible; plain prose. NEVER invent anything — empty string for anything not present. title_kind: "performer" when the title names who or what people come to see (a band, DJ, comedian, or a specific film, play, musical or ballet); "occasion" when it names a recurring night, party, market, quiz, festival, class or series. artist_name: the one act performing this date, cleaned of tour names, support acts and promoter prefixes ("Spend The Night Presents: Ben UFO" → "Ben UFO"), taken from the description when the title lacks it; "" when nobody is named or the lineup rotates. A host or organizer who is not performing is not the act, and a tribute or celebration is an occasion whose honoree is NOT performing ("House of Bey: A Beyoncé Celebration" → occasion, artist_name ""). If no real single event is identifiable, respond {"none": true}.`
 
       // deno-lint-ignore no-explicit-any
       async function askClaude(content: any[]): Promise<Record<string, unknown> | null> {
         const res = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-api-key': KEY, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({ model: Deno.env.get('EXTRACT_MODEL') ?? 'claude-sonnet-4-6', max_tokens: 600, messages: [{ role: 'user', content }] }),
+          body: JSON.stringify({ model: Deno.env.get('EXTRACT_MODEL') ?? 'claude-sonnet-4-6', max_tokens: 800, messages: [{ role: 'user', content }] }),
           signal: AbortSignal.timeout(60000),
         })
         if (!res.ok) { const t = await res.text().catch(() => ''); throw new Error(`Anthropic ${res.status}: ${t.slice(0, 200)}`) }
@@ -1523,7 +1527,9 @@ serve(async (req) => {
           raw_description: typeof j.description === 'string' ? j.description.trim() : '',
           raw_notes: '', sold_out: titleSold || j.sold_out === true,
           venue_address: typeof j.venue_address === 'string' ? j.venue_address.trim() : '',
-          venue_website: '', artist_name: '',
+          venue_website: '',
+          artist_name: typeof j.artist_name === 'string' ? decodeEntities(j.artist_name).trim().slice(0, 80) : '',
+          title_kind: j.title_kind === 'performer' || j.title_kind === 'occasion' ? j.title_kind : null,
         }
       }
 
