@@ -109,6 +109,10 @@ export interface ExtractedEvent {
   time: string
   address: string
   description: string
+  // Which of the two things the title names, and the act itself. The search
+  // discs on the poster face need this -- see src/lib/searchQuery.ts.
+  artist_name?: string
+  title_kind?: 'performer' | 'occasion'
   category: Category
   confidence: 'high' | 'medium' | 'low'
   uncertain_fields: string[]

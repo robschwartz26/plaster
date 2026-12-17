@@ -76,7 +76,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
   const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [duplicateEvent, setDuplicateEvent] = useState<{ id: string; title: string; poster_url: string | null; starts_at: string } | null>(null)
 
-  const [form, setForm] = useState({ title: '', venue_id: '', venue_name_manual: '', date: '', time: '', address: '', description: '', category: 'Live Music' as Category, neighborhood: '', website: '', instagram: '', hours: '' })
+  const [form, setForm] = useState({ title: '', venue_id: '', venue_name_manual: '', date: '', time: '', address: '', description: '', artist_name: '', title_kind: '' as '' | 'performer' | 'occasion', category: 'Live Music' as Category, neighborhood: '', website: '', instagram: '', hours: '' })
   const [fillFrame, setFillFrame] = useState(false)
   const [soldOut, setSoldOut] = useState(false)
   const [focalX, setFocalX] = useState(0.5)
@@ -135,6 +135,8 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
         time: result.time,
         address: match?.address || result.address,
         description: result.description,
+        artist_name: result.artist_name || '',
+        title_kind: result.title_kind || '',
         category: result.category,
         neighborhood: match?.neighborhood || detectedNeighborhood || '',
         website: match?.website || result.website || '',
@@ -194,6 +196,8 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
           time: result.time || f.time,
           address: resolvedMatch?.address || result.address || f.address,
           description: result.description || f.description,
+          artist_name: result.artist_name || f.artist_name,
+          title_kind: (result.title_kind || f.title_kind) as '' | 'performer' | 'occasion',
           category: (result.category || f.category) as Category,
           neighborhood: resolvedMatch?.neighborhood || neighborhoodFromAddress(result.address) || f.neighborhood || '',
           website: resolvedMatch?.website || result.website || f.website || '',
@@ -386,7 +390,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
         const confidenceMap: Record<string, number> = { high: 95, medium: 65, low: 35 }
         const aiConfidence = extracted?.confidence ? (confidenceMap[extracted.confidence] ?? null) : null
         const baseRow = {
-          venue_id, title: form.title, category: form.category, poster_url, neighborhood: nbhd, address: form.address, description: form.description, view_count: 0, like_count: 0, fill_frame: fillFrame, focal_x: focalX, focal_y: focalY, sold_out: soldOut,
+          venue_id, title: form.title, category: form.category, poster_url, neighborhood: nbhd, address: form.address, description: form.description, artist_name: form.artist_name || null, view_count: 0, like_count: 0, fill_frame: fillFrame, focal_x: focalX, focal_y: focalY, sold_out: soldOut,
           time_tbd: timeTbd,
           source_url: sourceUrl.trim() || null,
           ai_confidence: aiConfidence,
@@ -519,7 +523,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
 
   const reset = () => {
     setPhase('idle'); setImageFiles([]); setImagePreviews([]); setInfoFile(null); setInfoPreview(''); setExtracted(null); setErrorMsg(''); setSuccessTitle('')
-    setForm({ title: '', venue_id: '', venue_name_manual: '', date: '', time: '', address: '', description: '', category: 'Live Music' as Category, neighborhood: '', website: '', instagram: '', hours: '' })
+    setForm({ title: '', venue_id: '', venue_name_manual: '', date: '', time: '', address: '', description: '', artist_name: '', title_kind: '', category: 'Live Music' as Category, neighborhood: '', website: '', instagram: '', hours: '' })
     setUserCrop(null); setShowPreviewModal(false); setDuplicateEvent(null); setFillFrame(false); setFocalX(0.5); setFocalY(0.5); setPosterNatural(null); setReuseExistingPoster(false); setNearDuplicate(null); setVenueMismatch(null); setIsRecurring(false); setRecurrenceFrequency('weekly'); setWeekdayOrdinals(new Set()); setWeekdayDays(new Set()); setExtraDates([]); setOngoingSeries(false); setSuccessCount(1); setSoldOut(false); setSchedulePreview(''); setScheduleLoading(false); setScheduleError(''); setScheduleShots(0); setScheduleGained(0); setScheduleTotal(0); setSourceUrl(''); setFlagNote('')
   }
 

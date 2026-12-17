@@ -59,3 +59,6 @@ android/keystore.properties
 .android-keystore-pw
 play-store-assets/
 .admin-login
+
+# backfill working state, never committed
+.backfill-logs/

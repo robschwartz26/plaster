@@ -79,6 +79,8 @@ serve(async (req) => {
 Return ONLY a JSON object, no markdown, no explanation:
 {
   "title": "event or artist name",
+  "artist_name": "The single named act people are coming to see — the band, DJ, comedian, or film. Take it from anywhere on the poster, including small print, when the title does not carry it. Empty string when no one act is named (a rotating lineup, a market, a quiz, an open mic).",
+  "title_kind": "performer or occasion — see below",
   "venue_name": "venue name exactly as shown",
   "date": "YYYY-MM-DD, use ${year} if year not shown, empty string if no date visible",
   "time": "HH:MM 24-hour format, empty string if not found",
@@ -93,12 +95,20 @@ Return ONLY a JSON object, no markdown, no explanation:
 
 For the "crop" field: applies only to the FIRST image (the poster art). Express bounds as fractions of that image's dimensions (0.0–1.0). If the first image IS the poster with no surrounding UI, use x=0, y=0, width=1, height=1.
 
+For "title_kind" and "artist_name": a title names either an ACT or an OCCASION, and the two look alike.
+  - "performer": the title is the act itself — "The Wood Brothers", "Ali Wong", "Bryson Tiller: The Neo Trapsoul Tour". artist_name is that act, without the tour name or support bill.
+  - "occasion": the title is a recurring night, party, market, quiz, festival or series — "House Wednesdays", "Trivia Night", "90s Dance Flashback". artist_name is still filled in when one act is named for THIS date (a resident DJ, a host), and left empty when the lineup rotates or nobody is named.
+A tribute or celebration is an occasion, not the artist being honoured: "House of Bey: A Beyonce Celebration" is title_kind "occasion" with artist_name "" — Beyonce is not performing.
+When a promoter precedes the act ("Spend The Night Presents: Ben UFO"), artist_name is the act, "Ben UFO", never the promoter.
+
 For "sold_out": set to true if the poster, any supplemental image, OR the event's stated details clearly indicate it is sold out — a visible stamp/badge, explicit wording like "sold out", "no tickets at the door", or "at capacity". If the description you write says it's sold out, sold_out MUST be true. Default false.`
       : `Analyze this image carefully. It may be a clean poster, or a screenshot containing a poster alongside other content (website UI, event listing text, Instagram chrome, white borders, etc).
 
 Return ONLY a JSON object, no markdown, no explanation:
 {
   "title": "event or artist name",
+  "artist_name": "The single named act people are coming to see — the band, DJ, comedian, or film. Take it from anywhere on the poster, including small print, when the title does not carry it. Empty string when no one act is named (a rotating lineup, a market, a quiz, an open mic).",
+  "title_kind": "performer or occasion — see below",
   "venue_name": "venue name exactly as shown",
   "date": "YYYY-MM-DD, use ${year} if year not shown, empty string if no date visible",
   "time": "HH:MM 24-hour format, empty string if not found",
@@ -110,6 +120,12 @@ Return ONLY a JSON object, no markdown, no explanation:
   "crop": { "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0 },
   "sold_out": false
 }
+
+For "title_kind" and "artist_name": a title names either an ACT or an OCCASION, and the two look alike.
+  - "performer": the title is the act itself — "The Wood Brothers", "Ali Wong", "Bryson Tiller: The Neo Trapsoul Tour". artist_name is that act, without the tour name or support bill.
+  - "occasion": the title is a recurring night, party, market, quiz, festival or series — "House Wednesdays", "Trivia Night", "90s Dance Flashback". artist_name is still filled in when one act is named for THIS date (a resident DJ, a host), and left empty when the lineup rotates or nobody is named.
+A tribute or celebration is an occasion, not the artist being honoured: "House of Bey: A Beyonce Celebration" is title_kind "occasion" with artist_name "" — Beyonce is not performing.
+When a promoter precedes the act ("Spend The Night Presents: Ben UFO"), artist_name is the act, "Ben UFO", never the promoter.
 
 For "sold_out": set to true if the poster, any supplemental image, OR the event's stated details clearly indicate it is sold out — a visible stamp/badge, explicit wording like "sold out", "no tickets at the door", or "at capacity". If the description you write says it's sold out, sold_out MUST be true. Default false.
 
