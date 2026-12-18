@@ -83,12 +83,11 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     setCols(maxCols)
   }, [maxCols])
   const [activeDay, setActiveDay] = useState<string>(today)
-  // Back-to-top shows whenever the wall on screen is a week or more out --
-  // by date, not by scroll distance or a stillness timer, so it is already
-  // there when a trending tap or a profile link drops you on a February show.
-  // activeDay is the date of the top row (grid) or the poster (1-col), kept
-  // current by computeActiveDay. Both dates are YYYY-MM-DD.
-  const showBackToTop = (Date.parse(activeDay) - Date.parse(today)) / 86_400_000 >= BACK_TO_TOP_DAYS
+  // Back-to-top shows in the grid (2+ cols) whenever the top row is a week or
+  // more out -- by date, not by scroll distance or a stillness timer. Not in
+  // 1-col: that view is one poster at a time and has its own navigation.
+  // Both dates are YYYY-MM-DD.
+  const showBackToTop = cols !== 1 && (Date.parse(activeDay) - Date.parse(today)) / 86_400_000 >= BACK_TO_TOP_DAYS
   const activeDayRef = useRef(activeDay)
   useEffect(() => { activeDayRef.current = activeDay }, [activeDay])
   const [activeEventIdx, setActiveEventIdx] = useState(0)
@@ -764,22 +763,12 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
       <button
         aria-label="Back to top"
         onClick={() => {
-          const el = containerRef.current
-          if (!el) return
-          if (colsRef.current !== 1) { el.scrollTo({ top: 0, behavior: 'smooth' }); return }
-          // 1-col: jump, don't glide -- from February that is a thousand
-          // screens of snapping. Window first, then the jump on the next frame
-          // (same reason as the filter reset: a spacer has no snap point).
-          moveWindow(0)
-          el.scrollTop = 0
-          requestAnimationFrame(() => { el.scrollTop = 0 })
+          containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
         }}
         style={{
           position: 'absolute',
           bottom: 'calc(var(--nav-height) + env(safe-area-inset-bottom) - 39px)',
-          // 1-col: bottom-left -- the right edge holds the search discs and the
-          // date pill there.
-          ...(cols === 1 ? { left: 16 } : { right: 16 }),
+          right: 16,
           width: 36,
           height: 36,
           border: 'none',

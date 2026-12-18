@@ -692,7 +692,7 @@ export function Wall() {
             setDateRange({ from: startOfDay(f), to: startOfDay(t) })
           }}
           style={{
-            position: 'fixed', left: 60, bottom: 96, zIndex: 50,
+            position: 'fixed', left: 8, bottom: 96, zIndex: 50,
             padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
             color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
           }}
@@ -715,7 +715,7 @@ export function Wall() {
             if (data) navigate('/', { state: { openEventId: data.id } })
           }}
           style={{
-            position: 'fixed', left: 60, bottom: 152, zIndex: 50,
+            position: 'fixed', left: 8, bottom: 152, zIndex: 50,
             padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
             color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
           }}
@@ -744,7 +744,7 @@ export function Wall() {
             console.log('[plaster] search queries for', rows.length, 'visible posters')
           }}
           style={{
-            position: 'fixed', left: 60, bottom: 124, zIndex: 50,
+            position: 'fixed', left: 8, bottom: 124, zIndex: 50,
             padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
             color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
           }}
