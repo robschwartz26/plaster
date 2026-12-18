@@ -56,6 +56,11 @@ interface Props {
 // Mount-window half-width, in walled items. 1-col: a dozen screens each way.
 // Multi-col: 40 rows each way -- many screens even at 5 across, so a fast
 // fling never outruns it between frames. Always a whole number of rows.
+// Tolerance (fraction of a poster/row) when turning scrollTop into an index;
+// see computeActiveDay. ~1% of a screen: far above pixel rounding, far below
+// anything a person would call "between posters".
+const SNAP_EPS = 0.01
+
 // How far out (days) the wall on screen must be before back-to-top appears.
 const BACK_TO_TOP_DAYS = 7
 
@@ -373,7 +378,11 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const clientWidth = sizeRef.current.w || container.clientWidth
 
     if (cols === 1) {
-      const wi = clamp(Math.floor(scrollTop / clientHeight), 0, walledItems.length - 1)
+      // +SNAP_EPS: the browser quantizes scrollTop to device pixels, so resting
+      // exactly on poster N can read as N - 0.0005 (Android, dpr 2.625) and a
+      // bare floor named poster N-1. That poster then never became active, so
+      // it ignored the shared panel and a touch snapped it to a stale one.
+      const wi = clamp(Math.floor(scrollTop / clientHeight + SNAP_EPS), 0, walledItems.length - 1)
       anchorWalledIdxRef.current = wi
       if (Math.abs(wi - winCenterRef.current) > windowRadius(1) / 3) moveWindow(wi)
       const item = walledItems[wi]
@@ -395,7 +404,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const cellWidth = (clientWidth - GAP * (cols - 1)) / cols
     const rowHeight = cellWidth * 1.5 + GAP
     const totalRows = Math.ceil(walledItems.length / cols)
-    const topRow = clamp(Math.floor(scrollTop / rowHeight), 0, totalRows - 1)
+    const topRow = clamp(Math.floor(scrollTop / rowHeight + SNAP_EPS), 0, totalRows - 1)
     anchorWalledIdxRef.current = clamp(topRow * cols, 0, walledItems.length - 1)
     if (Math.abs(anchorWalledIdxRef.current - winCenterRef.current) > windowRadius(cols) / 3) {
       moveWindow(anchorWalledIdxRef.current)
@@ -594,7 +603,11 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const container = containerRef.current
     if (!container) return
     requestAnimationFrame(() => {
-      container.scrollTop = idx * (sizeRef.current.h || container.clientHeight)
+      // The wall's live height, not sizeRef: entering 1-col can change it, and
+      // the ResizeObserver reports that after this frame. On Android a link to
+      // poster ~400 landed one poster early, the small per-poster error
+      // multiplied by the index.
+      container.scrollTop = idx * (container.getBoundingClientRect().height || container.clientHeight)
       computeActiveDay() // update day/poster now — no scroll event is guaranteed
     })
   }, [cols, scrollTick]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -612,7 +625,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     moveWindow(wi)
     requestAnimationFrame(() => {
       const c = colsRef.current
-      if (c === 1) { container.scrollTop = wi * (sizeRef.current.h || container.clientHeight) }
+      if (c === 1) { container.scrollTop = wi * (container.getBoundingClientRect().height || container.clientHeight) }
       else {
         const cellWidth = ((sizeRef.current.w || container.clientWidth) - GAP * (c - 1)) / c
         const rowHeight = cellWidth * 1.5 + GAP
