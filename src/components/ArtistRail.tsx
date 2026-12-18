@@ -65,7 +65,11 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
 
   // Swiping on to another poster closes it (tourAnchor is true only on the
   // card that is on screen).
-  useEffect(() => { if (!tourAnchor) setPicker(null) }, [tourAnchor])
+  const [wasOnScreen, setWasOnScreen] = useState(tourAnchor)
+  if (tourAnchor !== wasOnScreen) {
+    setWasOnScreen(tourAnchor)
+    if (!tourAnchor) setPicker(null)
+  }
 
   // A tap anywhere outside the rail closes the picker.
   useEffect(() => {
@@ -178,9 +182,9 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
 // it (a tick on each new act); tap the middle act -- or the disc -- to open it;
 // tap a neighbour to bring it to the middle. Everything carries
 // data-artist-rail so the poster's own swipe / double-tap handlers ignore it.
-const ROW = 46
+const ROW = 34
 const VIEW_ROWS = 3
-const WHEEL_W = 300
+const WHEEL_W = 240
 
 function tick() {
   // Web Vibration: Android only. A true iOS tick needs @capacitor/haptics,
@@ -243,8 +247,8 @@ function LineupWheel({ kind, category, acts, centerY, onSelect, href, onOpen }: 
     }}>
       <div style={{
         position: 'absolute', right: 0, bottom: '100%', marginBottom: 4,
-        fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, fontWeight: 500,
-        letterSpacing: '0.22em', textTransform: 'uppercase', color: PAPER, opacity: 0.85,
+        fontFamily: '"Space Grotesk", sans-serif', fontSize: 10, fontWeight: 500,
+        letterSpacing: '0.2em', textTransform: 'uppercase', color: PAPER, opacity: 0.85,
         whiteSpace: 'nowrap',
       }}>{caption}</div>
       <div
@@ -282,8 +286,8 @@ function LineupWheel({ kind, category, acts, centerY, onSelect, href, onOpen }: 
               style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
                 height: ROW, scrollSnapAlign: 'center', textDecoration: 'none',
-                fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 800,
-                fontSize: 36 - 10 * d, lineHeight: 1, letterSpacing: '0.01em',
+                fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700,
+                fontSize: 26 - 6 * d, lineHeight: 1, letterSpacing: '0.01em',
                 textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
                 color: PAPER, opacity: 1 - 0.5 * d,
                 textShadow: '0 1px 6px rgba(0,0,0,0.45)',
