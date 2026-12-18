@@ -35,6 +35,8 @@ interface Props {
   activeFilter: string
   isLiked: boolean
   isActive?: boolean
+  /** Within a couple of posters of the active one (1-col): prefetch panel data. */
+  isNear?: boolean
   onDoubleTap?: (event: WallEvent) => void
   onLike: (eventId: string) => void
   isAdminMode?: boolean
@@ -185,7 +187,7 @@ function HeartPill({ count, isLiked, onLike }: { count: number; isLiked: boolean
 const PANEL_PCT = [-20, -40, -60] as const
 const TAN60 = Math.tan(Math.PI / 3)
 
-export function PosterCard({ event, cols, activeFilter, isLiked, isActive, onDoubleTap, onLike, isAdminMode, onEventSaved, previousPosterUrl, onUndoCrop, onConfirmCrop, enableDesktopNav = false, restingPanel = 0, onPanelSettled, transitionName, dayKey }: Props) {
+export function PosterCard({ event, cols, activeFilter, isLiked, isActive, isNear = false, onDoubleTap, onLike, isAdminMode, onEventSaved, previousPosterUrl, onUndoCrop, onConfirmCrop, enableDesktopNav = false, restingPanel = 0, onPanelSettled, transitionName, dayKey }: Props) {
   const { user, isAdmin } = useAuth()
   const { requireAuth } = useGuestGate()
   const navigate = useNavigate()
@@ -265,13 +267,18 @@ export function PosterCard({ event, cols, activeFilter, isLiked, isActive, onDou
     _setPanelIdx(restingPanel)
   }
 
-  // ── Fetch panel data when a card activates already on a non-poster panel ──
-  // (Swiping from the poster fetches via shiftPanel; this covers arriving on
-  // info/wall by scrolling with the panel already shifted.)
+  // ── Fetch panel data ahead of arriving on a non-poster panel ──
+  // (Swiping from the poster fetches via shiftPanel; this covers scrolling
+  // vertically while the wall rests on info/wall.) Done for the cards NEAR the
+  // active one, not just the active one: fetching only on arrival meant the
+  // loading placeholder was painted mid-scroll and the description landed a
+  // beat later, and iOS WebKit left stale tiles of the placeholder over the
+  // finished text (grey bar + sliced lines). Prefetched, the card arrives with
+  // its final content and nothing swaps in view.
   useEffect(() => {
-    if (cols !== 1 || !isActive) return
+    if (cols !== 1 || !(isActive || isNear)) return
     if (restingPanel > 0 && !detailFetched.current) fetchPanelData()
-  }, [isActive, cols, restingPanel]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isActive, isNear, cols, restingPanel]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── 1-col: lazy-fetched data ─────────────────────────────────────────
   const detailFetched = useRef(false)

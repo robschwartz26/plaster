@@ -708,6 +708,8 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
                 activeFilter={activeFilter}
                 isLiked={likedIds.has(event.id)}
                 isActive={eventIdx === activeEventIdx}
+                // Neighbours load their info/wall data ahead of arrival (see PosterCard).
+                isNear={Math.abs(eventIdx - activeEventIdx) <= 2}
                 onLike={onLike}
                 isAdminMode={isAdminMode}
                 onEventSaved={onEventSaved}
