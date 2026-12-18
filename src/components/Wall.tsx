@@ -122,6 +122,10 @@ export function Wall() {
         if (error || !hits?.length) { setSearchResults([]); return }
         const { data: rows } = await supabase
           .from('events').select(EVENT_SELECT)
+          // search_events() runs as the caller, so for an admin or ingester it
+          // also returns events still pending review. RLS lets them see those;
+          // the wall must not show them -- same rule as fetchEvents.
+          .eq('status', 'published')
           .in('id', hits.map((h: { id: string }) => h.id))
           .order('starts_at', { ascending: true })
         if (cancelled) return
@@ -164,9 +168,10 @@ export function Wall() {
   if (openEventId && openEventId !== pinnedId) setPinnedId(openEventId)
   const visibleEvents = useMemo(
     () => (searchResults ?? rangeResults ?? events).filter(e =>
-      e.id === pinnedId || (
-        !(e.category && wallPrefs.hiddenCats.includes(e.category)) &&
-        matchesFilter(e, activeFilter, likedIds.has(e.id)))),
+      // The pin overrides ONLY the hidden-categories setting. It once bypassed
+      // the chip too, which put a linked poster under every chip afterwards.
+      (e.id === pinnedId || !(e.category && wallPrefs.hiddenCats.includes(e.category))) &&
+      matchesFilter(e, activeFilter, likedIds.has(e.id))),
     [events, searchResults, rangeResults, activeFilter, likedIds, wallPrefs.hiddenCats, pinnedId],
   )
   // Every loaded event goes to the grid; PosterGrid mounts only a window of
@@ -202,6 +207,7 @@ export function Wall() {
       for (let offset = 0; offset < CEILING; offset += PAGE) {
         const { data, error } = await supabase
           .from('events').select(EVENT_SELECT)
+          .eq('status', 'published') // pending is visible to admins via RLS; never on the wall
           .gte('starts_at', fromTs.toISOString())
           .lte('starts_at', toTs.toISOString())
           .order('starts_at', { ascending: true })

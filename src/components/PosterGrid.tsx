@@ -186,13 +186,21 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     winCenterRef.current = center
     setWinCenter(center)
   }, [])
-  // Container width, for the multi-col row height. The observer's first
-  // callback delivers the initial size.
+  // Container size, EXACT. clientWidth/clientHeight are rounded to whole
+  // pixels, and the error compounds per row: on a 405.45px-wide wall the
+  // rounded width put 2-col rows 0.35px apart from the real ones, ~28px off
+  // across a window, so posters visibly hopped when the window moved. The
+  // observer's content box is fractional, and its first callback delivers the
+  // initial size. Read by the scroll math below through sizeRef.
   const [gridWidth, setGridWidth] = useState(0)
+  const sizeRef = useRef({ w: 0, h: 0 })
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
-    const ro = new ResizeObserver(() => setGridWidth(el.clientWidth))
+    const ro = new ResizeObserver(([entry]) => {
+      sizeRef.current = { w: entry.contentRect.width, h: entry.contentRect.height }
+      setGridWidth(entry.contentRect.width)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -222,8 +230,13 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
       // In 1-col mode, grab the visible card's img for potential peek zoom
       let peekImg: HTMLImageElement | null = null
       if (currentCols === 1) {
-        const idx = Math.round(el.scrollTop / el.clientHeight)
-        const card = el.children[idx] as HTMLElement | undefined
+        // By position, not el.children[index]: the 1-col list is a mount
+        // window behind a spacer, so child N is not walled item N.
+        const centerY = el.getBoundingClientRect().top + el.clientHeight / 2
+        const card = Array.from(el.children).find(c => {
+          const r = c.getBoundingClientRect()
+          return c.getAttribute('aria-hidden') === null && r.top <= centerY && r.bottom > centerY
+        }) as HTMLElement | undefined
         peekImg = card?.querySelector('img') ?? null
         if (peekImg) {
           const rect = peekImg.getBoundingClientRect()
@@ -351,7 +364,9 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const walledItems = walledItemsRef.current
     if (!container || walledItems.length === 0) return
     const cols = colsRef.current
-    const { scrollTop, clientHeight, clientWidth } = container
+    const { scrollTop } = container
+    const clientHeight = sizeRef.current.h || container.clientHeight
+    const clientWidth = sizeRef.current.w || container.clientWidth
 
     if (cols === 1) {
       const wi = clamp(Math.floor(scrollTop / clientHeight), 0, walledItems.length - 1)
@@ -508,12 +523,17 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
 
   // ── Double-tap (2-5 col): zoom to 1-col centered on tapped card ───────
   const pendingScrollIdxRef = useRef<number | null>(null)
+  // Bumped with every new scroll target, so the scroll-to effect also runs
+  // when the wall is ALREADY in 1-col (cols does not change, so keying it on
+  // cols alone left a deep link arriving in 1-col unscrolled).
+  const [scrollTick, setScrollTick] = useState(0)
 
   function handleDoubleTap(event: WallEvent) {
     const wi = eventIdToWalledIdx.get(event.id)
     if (wi === undefined) return
     pendingScrollIdxRef.current = wi
     moveWindow(wi)
+    setScrollTick(t => t + 1)
     setCols(1)
   }
 
@@ -529,6 +549,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     }
     pendingScrollIdxRef.current = wi
     moveWindow(wi)
+    setScrollTick(t => t + 1)
     setCols(1)
     onOpenEventHandled?.()
   }, [openEventId, walledItems]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -594,10 +615,10 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const container = containerRef.current
     if (!container) return
     requestAnimationFrame(() => {
-      container.scrollTop = idx * container.clientHeight
+      container.scrollTop = idx * (sizeRef.current.h || container.clientHeight)
       computeActiveDay() // update day/poster now — no scroll event is guaranteed
     })
-  }, [cols]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cols, scrollTick]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Re-anchor scroll when the column count changes via zoom (pinch/wheel) so the
   // poster you were looking at stays in view. Skipped when a double-tap drives the
@@ -612,9 +633,9 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     moveWindow(wi)
     requestAnimationFrame(() => {
       const c = colsRef.current
-      if (c === 1) { container.scrollTop = wi * container.clientHeight }
+      if (c === 1) { container.scrollTop = wi * (sizeRef.current.h || container.clientHeight) }
       else {
-        const cellWidth = (container.clientWidth - GAP * (c - 1)) / c
+        const cellWidth = ((sizeRef.current.w || container.clientWidth) - GAP * (c - 1)) / c
         const rowHeight = cellWidth * 1.5 + GAP
         container.scrollTop = Math.floor(wi / c) * rowHeight
       }
