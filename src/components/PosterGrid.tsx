@@ -763,7 +763,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
         }}
         style={{
           position: 'absolute',
-          bottom: 'calc(var(--nav-height) + env(safe-area-inset-bottom) - 28px)',
+          bottom: 'calc(var(--nav-height) + env(safe-area-inset-bottom) - 50px)',
           // 1-col: bottom-left -- the right edge holds the search discs and the
           // date pill there.
           ...(cols === 1 ? { left: 16 } : { right: 16 }),
