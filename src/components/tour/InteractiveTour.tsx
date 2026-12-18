@@ -342,7 +342,7 @@ export function InteractiveTourProvider({ children }: { children: React.ReactNod
           They never both show: the guest tour closes itself the moment a user exists. */}
       {import.meta.env.DEV && !active && (
         <div style={{
-          position: 'fixed', left: 10,
+          position: 'fixed', left: 60, // clear of the 1-col back-to-top arrow
           bottom: 'calc(var(--nav-height) + env(safe-area-inset-bottom) + 10px)',
           zIndex: 2999, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 6,
         }}>

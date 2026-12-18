@@ -56,6 +56,9 @@ interface Props {
 // Mount-window half-width, in walled items. 1-col: a dozen screens each way.
 // Multi-col: 40 rows each way -- many screens even at 5 across, so a fast
 // fling never outruns it between frames. Always a whole number of rows.
+// How far out (days) the wall on screen must be before back-to-top appears.
+const BACK_TO_TOP_DAYS = 7
+
 function windowRadius(cols: number) { return cols === 1 ? 12 : 40 * cols }
 
 function clamp(v: number, min: number, max: number) {
@@ -64,11 +67,6 @@ function clamp(v: number, min: number, max: number) {
 
 export function PosterGrid({ events, activeFilter, searchQuery = '', today, likedIds, onDayChange, onLike, onVenueTap, isAdminMode, onEventSaved, prevUrlMap, onUndoCrop, onConfirmCrop, onActiveCategoryChange, openEventId, onOpenEventHandled, enableDesktopNav, onNearEnd, dateRightSlot, onDateTap, maxCols = 5 }: Props) {
   const [cols, setCols] = useState(maxCols)
-  // Back-to-top affordance: appears in multi-col after ~3s of stillness once
-  // scrolled a few screens down; hides again the moment scrolling resumes.
-  const [showBackToTop, setShowBackToTop] = useState(false)
-  const showBackToTopRef = useRef(false)
-  const backToTopStillnessRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Tour freezes vertical scroll during anchored single-poster steps.
   const [scrollLocked, setScrollLocked] = useState(false)
   // Ref so the []-dep touch/wheel handlers always clamp to the current pref
@@ -80,6 +78,12 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     setCols(maxCols)
   }, [maxCols])
   const [activeDay, setActiveDay] = useState<string>(today)
+  // Back-to-top shows whenever the wall on screen is a week or more out --
+  // by date, not by scroll distance or a stillness timer, so it is already
+  // there when a trending tap or a profile link drops you on a February show.
+  // activeDay is the date of the top row (grid) or the poster (1-col), kept
+  // current by computeActiveDay. Both dates are YYYY-MM-DD.
+  const showBackToTop = (Date.parse(activeDay) - Date.parse(today)) / 86_400_000 >= BACK_TO_TOP_DAYS
   const activeDayRef = useRef(activeDay)
   useEffect(() => { activeDayRef.current = activeDay }, [activeDay])
   const [activeEventIdx, setActiveEventIdx] = useState(0)
@@ -416,23 +420,6 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     // iOS momentum). This scroll-event call is just a bonus fast-path.
     computeActiveDay()
 
-    // Back-to-top: only offer it in multi-col once scrolled ~2.5 screens down.
-    // While scrolling it stays hidden; it fades in after 3s of stillness and
-    // hides again the instant the user scrolls. The stillness timer is cleared
-    // and re-armed on every scroll tick, so it only fires once motion stops.
-    const eligible = colsRef.current !== 1 && container.scrollTop > container.clientHeight * 2.5
-    if (showBackToTopRef.current) {
-      showBackToTopRef.current = false
-      setShowBackToTop(false)
-    }
-    if (backToTopStillnessRef.current) clearTimeout(backToTopStillnessRef.current)
-    if (eligible) {
-      backToTopStillnessRef.current = setTimeout(() => {
-        showBackToTopRef.current = true
-        setShowBackToTop(true)
-      }, 3000)
-    }
-
     // Fallback for browsers/OS versions where scrollend doesn't fire (iOS 17 and older).
     // Clears on every scroll event and re-sets, so it only fires once motion stops.
     if (scrollEndFallbackRef.current) clearTimeout(scrollEndFallbackRef.current)
@@ -470,7 +457,6 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
       el.removeEventListener('scroll', handleScroll)
       el.removeEventListener('scrollend', computeActiveDay)
       if (scrollEndFallbackRef.current) clearTimeout(scrollEndFallbackRef.current)
-      if (backToTopStillnessRef.current) clearTimeout(backToTopStillnessRef.current)
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -576,13 +562,6 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
       setAtDatePoster(null)
       setActiveEventIdx(0) // reset — only meaningful in 1-col
       setRestingPanel(0) // zoom-out resets panel persistence to poster
-    } else {
-      // Entering 1-col (vertical poster nav) — back-to-top doesn't apply there.
-      if (backToTopStillnessRef.current) clearTimeout(backToTopStillnessRef.current)
-      if (showBackToTopRef.current) {
-        showBackToTopRef.current = false
-        setShowBackToTop(false)
-      }
     }
   }, [cols])
 
@@ -772,12 +751,22 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
       <button
         aria-label="Back to top"
         onClick={() => {
-          containerRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+          const el = containerRef.current
+          if (!el) return
+          if (colsRef.current !== 1) { el.scrollTo({ top: 0, behavior: 'smooth' }); return }
+          // 1-col: jump, don't glide -- from February that is a thousand
+          // screens of snapping. Window first, then the jump on the next frame
+          // (same reason as the filter reset: a spacer has no snap point).
+          moveWindow(0)
+          el.scrollTop = 0
+          requestAnimationFrame(() => { el.scrollTop = 0 })
         }}
         style={{
           position: 'absolute',
           bottom: 'calc(var(--nav-height) + env(safe-area-inset-bottom) - 28px)',
-          right: 16,
+          // 1-col: bottom-left -- the right edge holds the search discs and the
+          // date pill there.
+          ...(cols === 1 ? { left: 16 } : { right: 16 }),
           width: 36,
           height: 36,
           border: 'none',
@@ -789,11 +778,10 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
           filter: 'drop-shadow(0 3px 10px rgba(0,0,0,0.4))',
           cursor: 'pointer',
           zIndex: 20,
-          opacity: showBackToTop ? 0.45 : 0,
+          opacity: showBackToTop ? 0.85 : 0,
           pointerEvents: showBackToTop ? 'auto' : 'none',
-          // Pure fade, no vertical motion. Slow, gentle fade-in so it's barely
-          // perceptible; quicker fade-out so it clears promptly on scroll.
-          transition: showBackToTop ? 'opacity 1100ms ease-in' : 'opacity 250ms ease',
+          // Pure fade, no vertical motion.
+          transition: 'opacity 250ms ease',
         }}
       >
         <svg width="34" height="34" viewBox="0 0 24 24">

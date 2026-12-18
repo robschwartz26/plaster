@@ -692,12 +692,35 @@ export function Wall() {
             setDateRange({ from: startOfDay(f), to: startOfDay(t) })
           }}
           style={{
-            position: 'fixed', left: 8, bottom: 96, zIndex: 50,
+            position: 'fixed', left: 60, bottom: 96, zIndex: 50,
             padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
             color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
           }}
         >
           DEV: +3→+10 days
+        </button>
+      )}
+
+      {/* Back-to-top appears by date (a week+ out), including right after a
+          deep link lands. This jumps two weeks out the way a trending tap does,
+          through the same openEventId path, so both halves are exercised. */}
+      {import.meta.env.DEV && (
+        <button
+          onClick={async () => {
+            const d = new Date(); d.setDate(d.getDate() + 14)
+            const { data } = await supabase
+              .from('events').select('id')
+              .eq('status', 'published').gte('starts_at', startOfDay(d).toISOString())
+              .order('starts_at', { ascending: true }).limit(1).maybeSingle()
+            if (data) navigate('/', { state: { openEventId: data.id } })
+          }}
+          style={{
+            position: 'fixed', left: 60, bottom: 152, zIndex: 50,
+            padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
+            color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
+          }}
+        >
+          DEV: jump +2 wks
         </button>
       )}
 
@@ -721,7 +744,7 @@ export function Wall() {
             console.log('[plaster] search queries for', rows.length, 'visible posters')
           }}
           style={{
-            position: 'fixed', left: 8, bottom: 124, zIndex: 50,
+            position: 'fixed', left: 60, bottom: 124, zIndex: 50,
             padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
             color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
           }}
