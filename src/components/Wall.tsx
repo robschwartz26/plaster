@@ -169,55 +169,10 @@ export function Wall() {
         matchesFilter(e, activeFilter, likedIds.has(e.id)))),
     [events, searchResults, rangeResults, activeFilter, likedIds, wallPrefs.hiddenCats, pinnedId],
   )
-  // How many events the grid is allowed to MOUNT. Deliberately separate from
-  // how many are loaded.
-  //
-  // A search drains the whole catalog into `events` (see the loadMore effect
-  // below) so that searching is complete and instant. That is the right call
-  // for matching, which happens in memory -- but PosterGrid has no windowing
-  // and mounts whatever it is handed, so the drain was also mounting every
-  // event. Measured in Chrome on the real wall:
-  //
-  //     before search   610 imgs   1,192 nodes
-  //     while searching  38 imgs     373 nodes
-  //     after CLEARING  3,632 imgs  6,932 nodes   <- 6x the baseline
-  //
-  // and clearing cost one 265ms main-thread task, about sixteen dropped
-  // frames, which is the choppiness Rob reported. The wall then stayed at
-  // 3,632 cards for the rest of the session, making every later scroll, pinch
-  // and tab change heavier. This is almost certainly theory 4 in
-  // docs/INVESTIGATION-wall-memory-2026-12.md.
-  //
-  // So: keep every event in memory, mount a window of them. The cap rises as
-  // you scroll (onNearEnd) exactly as the fetch window used to, and resets
-  // when a search ends, because clearing a search puts you back at the top.
-  const [renderCap, setRenderCap] = useState(WALL_PAGE)
-  const searching = searchQuery.trim().length > 0
-
-  // While searching, mount every match: the matches are few (38 for "ballet")
-  // and a capped search would quietly hide results, which is worse than slow.
-  // Search results go through the same window as the rest of the wall. They
-  // rarely reach it -- most searches return well under a page -- but a broad
-  // one ("music" caps at 300) would otherwise mount every card at once, which
-  // is the exact failure this window exists to prevent.
-  const shownEvents = useMemo(
-    () => visibleEvents.slice(0, renderCap),
-    [visibleEvents, renderCap],
-  )
-
-  // Leaving a search returns you to the top of the wall, so the window starts
-  // over. Without this, cap keeps whatever height a long pre-search scroll
-  // gave it and the clear is still a large mount.
-  const wasSearchingRef = useRef(false)
-  useEffect(() => {
-    if (wasSearchingRef.current && !searching) setRenderCap(WALL_PAGE)
-    wasSearchingRef.current = searching
-  }, [searching])
-
-  // Same reasoning for the date range: choosing or clearing one returns you to
-  // the top of a different wall, so a cap grown by earlier scrolling would
-  // make that change a needlessly large mount.
-  useEffect(() => { setRenderCap(WALL_PAGE) }, [dateRange])
+  // Every loaded event goes to the grid; PosterGrid mounts only a window of
+  // them around the viewport (see its "Mount window"). This used to be a cap
+  // here that only ever grew downward -- so reaching a show far out mounted
+  // everything above it, and a cleared search remounted the whole drain.
 
   // ── Looking ahead: a chosen day, or stretch of days ─────────────────────
   //
@@ -240,7 +195,7 @@ export function Wall() {
       // measured at 622 events on 2026-12-13, against a WALL_PAGE of 300 --
       // so one capped request would quietly return half the shows and leave
       // the person planning around a wall that looks complete. Mounting is
-      // not a worry: the render window still only mounts renderCap of them.
+      // not a worry: PosterGrid only mounts a window of them.
       const PAGE = 500
       const CEILING = 4000           // 30 days could not plausibly exceed this
       const rows: WallEventRow[] = []
@@ -373,44 +328,67 @@ export function Wall() {
     }
   }, [])
 
-  // Grow the window first; only fetch once the window has caught up with what
-  // is already loaded. Fetching sooner would page in events that cannot be
-  // reached yet anyway.
-  const handleNearEnd = useCallback(() => {
-    if (renderCap < visibleEvents.length) setRenderCap(c => c + WALL_PAGE)
-    else loadMore()
-  }, [renderCap, visibleEvents.length, loadMore])
+  // Near the bottom of what is loaded -> fetch the next page.
+  const handleNearEnd = loadMore
+
+  // Load straight through to a linked event, in as few requests as possible,
+  // rather than paging 300 at a time and waiting a round trip between pages.
+  // (PostgREST caps a response at 1,000 rows, so a show 1,500 out is two
+  // requests.) The grid only mounts the posters around the target, so loading
+  // everything before it costs data -- ~0.6s for 1,200 events -- not mounting.
+  // Marks the link gone if the event is not on the wall (ended, unpublished).
+  const [openGone, setOpenGone] = useState<string | null>(null)
+  const loadThrough = useCallback(async (id: string) => {
+    if (isLoadingMoreRef.current || cursorRef.current == null) return
+    isLoadingMoreRef.current = true
+    try {
+      const cutoff = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString()
+      const { data: target } = await supabase
+        .from('events').select('starts_at')
+        .eq('id', id).eq('status', 'published').gte('starts_at', cutoff)
+        .maybeSingle()
+      if (!target) { setOpenGone(id); return }
+      let found = false
+      while (cursorRef.current && cursorRef.current.ts <= target.starts_at) {
+        const { ts, id: lastId }: { ts: string; id: string } = cursorRef.current
+        const res = await supabase
+          .from('events')
+          .select(EVENT_SELECT)
+          .eq('status', 'published')
+          .or(`starts_at.gt."${ts}",and(starts_at.eq."${ts}",id.gt."${lastId}")`)
+          .lte('starts_at', target.starts_at)
+          .order('starts_at', { ascending: true })
+          .order('id', { ascending: true })
+          .limit(1000)
+        const batch = (res.data ?? []) as WallEventRow[]
+        if (batch.length) {
+          const mapped = batch.map(dbEventToWallEvent)
+          if (mapped.some(e => e.id === id)) found = true
+          setEvents(prev => {
+            const seen = new Set(prev.map(e => e.id))
+            const fresh = mapped.filter(e => !seen.has(e.id))
+            return fresh.length ? [...prev, ...fresh] : prev
+          })
+          const last: WallEventRow = batch[batch.length - 1]
+          cursorRef.current = { ts: last.starts_at, id: last.id }
+        }
+        if (batch.length < 1000) break
+      }
+      if (!found) setOpenGone(id)
+    } finally {
+      isLoadingMoreRef.current = false
+    }
+  }, [])
 
   // A deep link (map panel, profile, trending strip, notification) names an
-  // event by id, and PosterGrid can only scroll to a card it has mounted --
-  // if the id is not in what it was handed, it treats the show as aged off and
-  // silently drops the link. So widen the window to cover the target.
-  //
-  // This was already true before the window existed: a fresh session holds one
-  // page, so deep-linking to the 800th event quietly did nothing. The window
-  // made that reachable to fix, so it is fixed here rather than merely not
-  // made worse.
+  // event by id. A fresh session holds one page, so a show further out than
+  // that is not loaded yet: load through to it. Re-runs as `events` grows, so
+  // a load that was blocked by one already in flight is retried.
   useEffect(() => {
-    if (!openEventId) return
-    const i = visibleEvents.findIndex(e => e.id === openEventId)
-    if (i >= 0) {
-      // Loaded but outside the window -- widen it to reach.
-      if (i >= renderCap) setRenderCap(Math.ceil((i + 1) / WALL_PAGE) * WALL_PAGE)
-      return
-    }
-    // Not loaded at all. Keep paging until it turns up: this effect re-runs as
-    // `events` grows, so each page brings it closer, and loadMore self-stops
-    // when the DB is exhausted (hasMoreRef = false) -- at which point the show
-    // really has aged off and PosterGrid's own fallback clears the link.
-    //
-    // This is the case the window alone could not fix, and it predates the
-    // window. The map scrubber covers seven days, which holds 364 events
-    // against a 300-event first page, so ~64 of the shows the map can link to
-    // were simply absent on a fresh session: the tap did nothing, silently.
-    // Profiles, notifications and the trending strip can all point further out
-    // still.
-    if (hasMoreRef.current && !isLoadingMoreRef.current) loadMore()
-  }, [openEventId, visibleEvents, renderCap, loadMore])
+    if (!openEventId || openGone === openEventId) return
+    if (events.some(e => e.id === openEventId)) return
+    loadThrough(openEventId)
+  }, [openEventId, events, openGone, loadThrough])
 
   useEffect(() => {
     try {
@@ -445,10 +423,10 @@ export function Wall() {
   // only the first page loaded -- dropped every far-out trending show (a Dec 31
   // NYE party, tapped mid-December) before the paging effect above could reach
   // it; the second tap then worked because the pages were loaded by then.
-  // So the grid gets the link once the poster is mounted, or once every page
-  // is loaded and it is truly gone.
-  const openTargetMounted = !!openEventId && visibleEvents.slice(0, renderCap).some(e => e.id === openEventId)
-  const openEventLanding = openEventId && (openTargetMounted || !hasMore) ? openEventId : null
+  // So the grid gets the link once the poster is loaded, or once it is known
+  // to be gone (then the grid's own fallback clears it).
+  const openTargetLoaded = !!openEventId && visibleEvents.some(e => e.id === openEventId)
+  const openEventLanding = openEventId && (openTargetLoaded || openGone === openEventId || !hasMore) ? openEventId : null
 
   useEffect(() => {
     if (!openEventId) return
@@ -766,7 +744,7 @@ export function Wall() {
         dateRightSlot={calendarButton}
         onDateTap={() => setRangeOpen(true)}
         enableDesktopNav={desktopNav}
-        events={shownEvents}
+        events={visibleEvents}
         activeFilter={activeFilter}
         searchQuery={searchQuery}
         today={today}

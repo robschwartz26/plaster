@@ -53,6 +53,11 @@ interface Props {
   maxCols?: number // user pref: default AND ceiling for zoom-out (3-5)
 }
 
+// Mount-window half-width, in walled items. 1-col: a dozen screens each way.
+// Multi-col: 40 rows each way -- many screens even at 5 across, so a fast
+// fling never outruns it between frames. Always a whole number of rows.
+function windowRadius(cols: number) { return cols === 1 ? 12 : 40 * cols }
+
 function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
@@ -161,6 +166,43 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     })
     return m
   }, [walledItems])
+
+  // ── Mount window ──────────────────────────────────────────────────────
+  // The wall holds every loaded event, but only the posters near the viewport
+  // are mounted; spacers stand in for the rest at their exact height. Every
+  // card is 2:3 and every 1-col card is one screen tall, so the full wall's
+  // geometry is known without mounting it -- which means scrollTop keeps its
+  // meaning for the WHOLE list, and the index arithmetic below (scroll-to on
+  // double-tap and deep links, zoom re-anchoring, the active-day read) works
+  // unchanged. Nothing ever has to be re-anchored when the window moves.
+  //
+  // Before this the wall mounted everything from the top down to wherever you
+  // were: a trending link to a show 1,034 posters out built all 1,034 (each
+  // loading its image and sampling its backdrop) -- 5.4s on a desktop -- to
+  // show one of them, and kept them all mounted for the rest of the session.
+  const [winCenter, setWinCenter] = useState(0)
+  const winCenterRef = useRef(0)
+  const moveWindow = useCallback((center: number) => {
+    winCenterRef.current = center
+    setWinCenter(center)
+  }, [])
+  // Container width, for the multi-col row height. The observer's first
+  // callback delivers the initial size.
+  const [gridWidth, setGridWidth] = useState(0)
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setGridWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const per = cols === 1 ? 1 : cols
+  const winRadius = windowRadius(cols)
+  const winStart = Math.max(0,
+    (Math.floor(clamp(winCenter, 0, Math.max(0, walledItems.length - 1)) / per) - winRadius / per) * per)
+  const winEnd = Math.min(walledItems.length, winStart + 2 * winRadius + per)
+  const rowH = gridWidth > 0 ? ((gridWidth - GAP * (cols - 1)) / cols) * 1.5 + GAP : 0
+  const rowsBelow = Math.ceil(walledItems.length / per) - Math.ceil(winEnd / per)
 
   // ── Pinch → column count at all col counts + peek zoom at 1-col ───────
   // Registered once ([] deps). colsRef.current always reflects latest cols.
@@ -314,6 +356,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     if (cols === 1) {
       const wi = clamp(Math.floor(scrollTop / clientHeight), 0, walledItems.length - 1)
       anchorWalledIdxRef.current = wi
+      if (Math.abs(wi - winCenterRef.current) > windowRadius(1) / 3) moveWindow(wi)
       const item = walledItems[wi]
       if (item?.type === 'date-poster') {
         setAtDatePoster({ month: parseInt(item.date.split('-')[1], 10) })
@@ -335,6 +378,9 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const totalRows = Math.ceil(walledItems.length / cols)
     const topRow = clamp(Math.floor(scrollTop / rowHeight), 0, totalRows - 1)
     anchorWalledIdxRef.current = clamp(topRow * cols, 0, walledItems.length - 1)
+    if (Math.abs(anchorWalledIdxRef.current - winCenterRef.current) > windowRadius(cols) / 3) {
+      moveWindow(anchorWalledIdxRef.current)
+    }
     const rowItems = walledItems.slice(topRow * cols, topRow * cols + cols)
     const day = rowItems
       .filter((it): it is Extract<WallItem, { type: 'poster' }> => it.type === 'poster')
@@ -467,6 +513,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const wi = eventIdToWalledIdx.get(event.id)
     if (wi === undefined) return
     pendingScrollIdxRef.current = wi
+    moveWindow(wi)
     setCols(1)
   }
 
@@ -481,6 +528,7 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
       return
     }
     pendingScrollIdxRef.current = wi
+    moveWindow(wi)
     setCols(1)
     onOpenEventHandled?.()
   }, [openEventId, walledItems]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -524,7 +572,14 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
   useEffect(() => {
     if (openEventId) return
     const el = containerRef.current
-    if (el) el.scrollTop = 0
+    // Window first: in 1-col, a jump that lands on a spacer has no snap point
+    // there, and the browser snaps it to the nearest MOUNTED poster instead.
+    // And jump on the next frame, once the re-centred window has rendered.
+    moveWindow(0)
+    if (el) {
+      el.scrollTop = 0
+      requestAnimationFrame(() => { el.scrollTop = 0 })
+    }
   }, [activeFilter, searchQuery]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // After cols snaps to 1 and the DOM re-renders, scroll to the tapped card.
@@ -551,6 +606,10 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
     const container = containerRef.current
     if (!container || pendingScrollIdxRef.current !== null) return
     const wi = clamp(anchorWalledIdxRef.current, 0, Math.max(0, walledItemsRef.current.length - 1))
+    // Centre the window on the anchor before jumping to it (see the filter
+    // reset above): a 5-col window is far wider than a 1-col one, so pinching
+    // into 1-col could otherwise land on a spacer and be snapped elsewhere.
+    moveWindow(wi)
     requestAnimationFrame(() => {
       const c = colsRef.current
       if (c === 1) { container.scrollTop = wi * container.clientHeight }
@@ -618,7 +677,9 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
           // Cards are direct children of the scroll container.
           // height: 100% = the container's clientHeight exactly.
           // No grid wrapper — avoids the auto-height problem.
-          walledItems.map((item) => {
+          <>
+          {winStart > 0 && <div aria-hidden style={{ height: `${winStart * 100}%` }} />}
+          {walledItems.slice(winStart, winEnd).map((item) => {
             if (item.type === 'date-poster') {
               return (
                 <div key={`d-${item.date}`} data-date-id={item.date} style={{ height: '100%', flexShrink: 0, scrollSnapAlign: 'start' }}>
@@ -646,11 +707,17 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
                 onPanelSettled={setRestingPanel}
               />
             )
-          })
+          })}
+          {rowsBelow > 0 && <div aria-hidden style={{ height: `${rowsBelow * 100}%` }} />}
+          </>
         ) : (
           // ── 2-5 col ───────────────────────────────────────────────
           <div style={gridStyle}>
-            {walledItems.map((item, wi) => {
+            {winStart > 0 && rowH > 0 && (
+              <div aria-hidden style={{ gridColumn: '1 / -1', height: (winStart / per) * rowH - GAP }} />
+            )}
+            {walledItems.slice(winStart, winEnd).map((item, i) => {
+              const wi = winStart + i
               if (item.type === 'date-poster') {
                 return <DatePoster key={`d-${item.date}`} date={item.date} transitionName={`d-${item.date}`} />
               }
@@ -672,6 +739,9 @@ export function PosterGrid({ events, activeFilter, searchQuery = '', today, like
                 />
               )
             })}
+            {rowsBelow > 0 && rowH > 0 && (
+              <div aria-hidden style={{ gridColumn: '1 / -1', height: rowsBelow * rowH - GAP }} />
+            )}
             <div style={{ gridColumn: '1 / -1', height: 'var(--nav-height)' }} />
           </div>
         )}
