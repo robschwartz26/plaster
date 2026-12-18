@@ -151,11 +151,23 @@ export function Wall() {
   // That middle frame is a nearly empty wall, and it is wrong as well as ugly
   // -- it is the old title-only matcher over a sixth of the catalog. Leaving
   // the wall alone until the real results land gives one clean transition.
+  // Deep link (a tap on a trending tile, a map pin, a notification...).
+  // Declared before visibleEvents, which reads it.
+  const location = useLocation()
+  const openEventId = (location.state as { openEventId?: string } | null)?.openEventId ?? null
+  // The poster someone was sent to stays on the wall even if its category is
+  // hidden in Settings -- otherwise the link has nothing to land on. Kept after
+  // the link itself is consumed, so the poster does not vanish from under the
+  // 1-col view the moment it opens. (Adjusting state during render is React's
+  // documented pattern for deriving from a changing prop.)
+  const [pinnedId, setPinnedId] = useState<string | null>(null)
+  if (openEventId && openEventId !== pinnedId) setPinnedId(openEventId)
   const visibleEvents = useMemo(
     () => (searchResults ?? rangeResults ?? events).filter(e =>
-      !(e.category && wallPrefs.hiddenCats.includes(e.category)) &&
-      matchesFilter(e, activeFilter, likedIds.has(e.id))),
-    [events, searchResults, rangeResults, activeFilter, likedIds, wallPrefs.hiddenCats],
+      e.id === pinnedId || (
+        !(e.category && wallPrefs.hiddenCats.includes(e.category)) &&
+        matchesFilter(e, activeFilter, likedIds.has(e.id)))),
+    [events, searchResults, rangeResults, activeFilter, likedIds, wallPrefs.hiddenCats, pinnedId],
   )
   // How many events the grid is allowed to MOUNT. Deliberately separate from
   // how many are loaded.
@@ -279,8 +291,6 @@ export function Wall() {
   )
 
   const navigate = useNavigate()
-  const location = useLocation()
-  const openEventId = (location.state as { openEventId?: string } | null)?.openEventId ?? null
   const openCommunity = (location.state as { openCommunity?: boolean } | null)?.openCommunity ?? false
 
   // Deep-link from a lost-pet notification → open the neighborhood wall.
@@ -430,10 +440,21 @@ export function Wall() {
 
   // When deep-linking to an event (LINE UP trending tap, location.state), reset filters
   // so the target event is always visible in the filtered grid.
+  // PosterGrid treats a link to a poster it has not mounted as a show that has
+  // aged off, and drops it. Handing it the link on the first render -- with
+  // only the first page loaded -- dropped every far-out trending show (a Dec 31
+  // NYE party, tapped mid-December) before the paging effect above could reach
+  // it; the second tap then worked because the pages were loaded by then.
+  // So the grid gets the link once the poster is mounted, or once every page
+  // is loaded and it is truly gone.
+  const openTargetMounted = !!openEventId && visibleEvents.slice(0, renderCap).some(e => e.id === openEventId)
+  const openEventLanding = openEventId && (openTargetMounted || !hasMore) ? openEventId : null
+
   useEffect(() => {
     if (!openEventId) return
     setActiveFilter('All')
     setSearchQuery('')
+    setDateRange(null)
   }, [openEventId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // If the active filter chip gets hidden in Settings, fall back to All —
@@ -756,7 +777,7 @@ export function Wall() {
         onVenueTap={handleVenueTap}
         isAdminMode={isAdminMode}
         maxCols={wallPrefs.maxCols}
-        openEventId={openEventId}
+        openEventId={openEventLanding}
         onOpenEventHandled={() => navigate(location.pathname, { replace: true, state: null })}
         onEventSaved={(eventId, newPosterUrl) => {
           if (newPosterUrl) {
