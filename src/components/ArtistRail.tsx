@@ -178,12 +178,11 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
 
 // ── Lineup wheel ───────────────────────────────────────────────────────────
 // The acts as type, right-aligned beside the disc: the one in the middle large
-// and cream, its neighbours smaller and grey, looping forever. Scroll to move
+// and cream, its neighbours smaller and grey; a plain list, no loop. Scroll to move
 // it (a tick on each new act); tap the middle act -- or the disc -- to open it;
 // tap a neighbour to bring it to the middle. Everything carries
 // data-artist-rail so the poster's own swipe / double-tap handlers ignore it.
 const ROW = 34
-const VIEW_ROWS = 3
 const WHEEL_W = 240
 
 function tick() {
@@ -202,42 +201,24 @@ function LineupWheel({ kind, category, acts, centerY, onSelect, href, onOpen }: 
   onOpen: () => void
 }) {
   const n = acts.length
-  // Enough copies to scroll a long way either direction before the silent
-  // re-centre; always odd, so there is a middle copy to start in.
-  const copies = Math.max(3, Math.ceil(21 / n) | 1)
-  const mid = Math.floor(copies / 2) * n
+  // A plain list, no loop: the headliner starts in the middle with the rest
+  // below it, and the ends pad out so the first and last acts can be centred.
+  const rows = n >= 3 ? 5 : 3
+  const pad = ((rows - 1) / 2) * ROW
   const listRef = useRef<HTMLDivElement>(null)
-  const [center, setCenter] = useState(mid)
-  const lastSel = useRef(mid)
-  const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-
-  useEffect(() => {
-    const el = listRef.current
-    if (el) el.scrollTop = mid * ROW
-  }, [mid])
-  useEffect(() => () => { if (settle.current) clearTimeout(settle.current) }, [])
+  const [center, setCenter] = useState(0)
+  const lastSel = useRef(0)
 
   const onScroll = () => {
     const el = listRef.current
     if (!el) return
     const c = el.scrollTop / ROW
     setCenter(c)
-    const i = Math.round(c)
-    if (i !== lastSel.current) { lastSel.current = i; onSelect(i - mid); tick() }
-    // Once it stops, quietly hop back into the middle copy -- same act, same
-    // place on screen -- so it never runs out of names.
-    if (settle.current) clearTimeout(settle.current)
-    settle.current = setTimeout(() => {
-      const j = Math.round(el.scrollTop / ROW)
-      if (j < n || j >= (copies - 1) * n) {
-        const k = mid + (((j % n) + n) % n)
-        lastSel.current = k
-        el.scrollTop = k * ROW
-      }
-    }, 140)
+    const i = Math.max(0, Math.min(n - 1, Math.round(c)))
+    if (i !== lastSel.current) { lastSel.current = i; onSelect(i); tick() }
   }
 
-  const H = ROW * VIEW_ROWS
+  const H = ROW * rows
   const musical = category === 'Live Music' || category === 'Jazz'
   const caption = `${kind === 'spotify' ? 'Listen' : 'Watch'} · Pick ${musical ? 'a band' : 'an act'}`
   return (
@@ -246,9 +227,11 @@ function LineupWheel({ kind, category, acts, centerY, onSelect, href, onOpen }: 
       pointerEvents: 'none',
     }}>
       <div style={{
-        position: 'absolute', right: 0, bottom: '100%', marginBottom: 4,
+        // Rides just above the first act and fades as the list scrolls past it.
+        position: 'absolute', right: 0, top: pad - 12 - center * ROW,
         fontFamily: '"Space Grotesk", sans-serif', fontSize: 10, fontWeight: 500,
-        letterSpacing: '0.2em', textTransform: 'uppercase', color: PAPER, opacity: 0.85,
+        letterSpacing: '0.2em', textTransform: 'uppercase', color: PAPER,
+        opacity: 0.85 * Math.max(0, 1 - center),
         whiteSpace: 'nowrap',
       }}>{caption}</div>
       <div
@@ -260,11 +243,10 @@ function LineupWheel({ kind, category, acts, centerY, onSelect, href, onOpen }: 
         style={{
           height: '100%', overflowY: 'auto', overscrollBehavior: 'contain',
           scrollSnapType: 'y mandatory', scrollbarWidth: 'none', pointerEvents: 'auto',
-          paddingTop: ROW, paddingBottom: ROW, boxSizing: 'border-box',
+          paddingTop: pad, paddingBottom: pad, boxSizing: 'border-box',
         }}
       >
-        {Array.from({ length: copies * n }, (_, i) => {
-          const a = acts[i % n]
+        {acts.map((a, i) => {
           const d = Math.min(1, Math.abs(i - center))
           const selected = Math.abs(i - center) < 0.5
           return (
