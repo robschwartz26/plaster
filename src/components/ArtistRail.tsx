@@ -49,6 +49,8 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
   // A shared bill: the Spotify/YouTube disc opens a picker of the acts instead
   // of searching one name. Which disc's picker is open, if any.
   const [picker, setPicker] = useState<Disc | null>(null)
+  // Which act is in the middle of the wheel, as an offset from the first.
+  const [sel, setSel] = useState(0)
   const railRef = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -60,6 +62,10 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
     timer.current = setTimeout(() => setVisible(false), 6000)
     return () => { if (timer.current) clearTimeout(timer.current) }
   }, [summon, pinned, picker])
+
+  // Swiping on to another poster closes it (tourAnchor is true only on the
+  // card that is on screen).
+  useEffect(() => { if (!tourAnchor) setPicker(null) }, [tourAnchor])
 
   // A tap anywhere outside the rail closes the picker.
   useEffect(() => {
@@ -91,141 +97,199 @@ export function ArtistRail({ event, summon, ring = false, tourAnchor = false }: 
   const acts = actsFor(event)
   if (discs.length === 0 || !label) return null
   const picks = (kind: Disc) => kind !== 'google' && acts.length >= 2
+  const act = acts[((sel % acts.length) + acts.length) % acts.length]
+  const close = () => setPicker(null)
 
   return (
-    <div ref={railRef} data-artist-rail {...(tourAnchor ? { 'data-tour': 'discovery' } : {})} style={{
-      position: 'absolute', right: 8, bottom: 'calc(env(safe-area-inset-bottom) + 44px)',
-      display: 'flex', flexDirection: 'column', gap: 10, zIndex: 8,
-      pointerEvents: 'none', opacity: visible ? 1 : 0, transition: 'opacity 1.2s ease',
-    }}>
-      {picker && (
-        <LineupPicker
-          event={event}
-          kind={picker}
-          acts={acts}
-          // Centred on the disc that opened it: discs are 36px with a 10px gap.
-          centerY={discs.indexOf(picker) * 46 + 18}
-          onPicked={() => setPicker(null)}
-        />
-      )}
-      {discs.map(kind => (
-        <a
-          key={kind}
-          data-artist-rail
-          href={HREF[kind](queryFor(event, kind))}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={picks(kind) ? `Choose an act to look up on ${DISC_NAME[kind]}` : `Look up ${label} on ${DISC_NAME[kind]}`}
-          aria-expanded={picks(kind) ? picker === kind : undefined}
-          onClick={picks(kind) ? (e => { e.preventDefault(); setPicker(p => (p === kind ? null : kind)) }) : undefined}
-          style={{
-            pointerEvents: visible ? 'auto' : 'none',
-            width: 36, height: 36, borderRadius: '50%',
-            background: PAPER,
-            boxShadow: '0 1px 5px rgba(0,0,0,0.42)',
-            border: ring ? `1.5px solid ${INK}` : 'none',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            textDecoration: 'none', flexShrink: 0,
-          }}
-        >
-          {ICON[kind]}
-        </a>
-      ))}
-    </div>
+    <>
+      {/* Dim the poster -- only the poster: this sits inside the card, so the
+          chips, date bar and tab bar stay lit. Darkened, never blurred, so the
+          poster keeps its character underneath. Always mounted so it can fade. */}
+      <div
+        data-artist-rail
+        aria-hidden
+        onClick={close}
+        style={{
+          position: 'absolute', inset: 0, zIndex: 7,
+          background: 'rgba(12,11,11,0.66)',
+          opacity: picker ? 1 : 0, transition: 'opacity 200ms ease',
+          pointerEvents: picker ? 'auto' : 'none',
+        }}
+      />
+      <div ref={railRef} data-artist-rail {...(tourAnchor ? { 'data-tour': 'discovery' } : {})} style={{
+        position: 'absolute', right: 8, bottom: 'calc(env(safe-area-inset-bottom) + 44px)',
+        display: 'flex', flexDirection: 'column', gap: 10, zIndex: 8,
+        pointerEvents: 'none', opacity: visible ? 1 : 0, transition: 'opacity 1.2s ease',
+      }}>
+        {picker && (
+          <LineupWheel
+            kind={picker}
+            category={event.category}
+            acts={acts}
+            // Centred on the disc that opened it: discs are 36px with a 10px gap.
+            centerY={discs.indexOf(picker) * 46 + 18}
+            onSelect={setSel}
+            href={a => HREF[picker](queryFor(event, picker, a))}
+            onOpen={close}
+          />
+        )}
+        {discs.map(kind => {
+          const open = picker === kind
+          return (
+            <a
+              key={kind}
+              data-artist-rail
+              // Open, this disc searches the act in the middle of the wheel.
+              href={HREF[kind](queryFor(event, kind, open ? act : picks(kind) ? acts[0] : undefined))}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={open ? `Look up ${act} on ${DISC_NAME[kind]}` : picks(kind) ? `Choose an act to look up on ${DISC_NAME[kind]}` : `Look up ${label} on ${DISC_NAME[kind]}`}
+              aria-expanded={picks(kind) ? open : undefined}
+              onClick={picks(kind) ? (e => {
+                if (open) { close(); return }   // let the link open the chosen act
+                e.preventDefault(); setSel(0); setPicker(kind)
+              }) : undefined}
+              style={{
+                pointerEvents: visible ? 'auto' : 'none',
+                width: 36, height: 36, borderRadius: '50%',
+                background: PAPER,
+                // The open disc gets an ink ring inside a paper halo; the others
+                // sink back with the poster.
+                boxShadow: open ? `0 0 0 2.5px ${INK}, 0 0 0 4.5px ${PAPER}, 0 1px 8px rgba(0,0,0,0.5)` : '0 1px 5px rgba(0,0,0,0.42)',
+                border: ring ? `1.5px solid ${INK}` : 'none',
+                opacity: picker && !open ? 0.3 : 1,
+                transition: 'opacity 200ms ease, box-shadow 200ms ease',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                textDecoration: 'none', flexShrink: 0,
+              }}
+            >
+              {ICON[kind]}
+            </a>
+          )
+        })}
+      </div>
+    </>
   )
 }
 
-// ── Lineup picker ──────────────────────────────────────────────────────────
-// A small paper drum beside the disc: the act in the middle reads solid, its
-// neighbours above and below fade. It loops, so with Clodewerks centred you
-// see Couch Brass above and Waffle Taco below. Scroll to browse; tap any act
-// to look it up. Every element carries data-artist-rail so the poster's own
-// swipe / double-tap handlers leave these touches alone.
-const ROW = 34
+// ── Lineup wheel ───────────────────────────────────────────────────────────
+// The acts as type, right-aligned beside the disc: the one in the middle large
+// and cream, its neighbours smaller and grey, looping forever. Scroll to move
+// it (a tick on each new act); tap the middle act -- or the disc -- to open it;
+// tap a neighbour to bring it to the middle. Everything carries
+// data-artist-rail so the poster's own swipe / double-tap handlers ignore it.
+const ROW = 46
 const VIEW_ROWS = 3
-const PICKER_W = 184
+const WHEEL_W = 300
 
-function LineupPicker({ event, kind, acts, centerY, onPicked }: {
-  event: WallEvent
+function tick() {
+  // Web Vibration: Android only. A true iOS tick needs @capacitor/haptics,
+  // a native plugin, i.e. an App Store build rather than an OTA.
+  try { navigator.vibrate?.(6) } catch { /* ignore */ }
+}
+
+function LineupWheel({ kind, category, acts, centerY, onSelect, href, onOpen }: {
   kind: Disc
+  category: string
   acts: string[]
   centerY: number
-  onPicked: () => void
+  onSelect: (i: number) => void
+  href: (act: string) => string
+  onOpen: () => void
 }) {
   const n = acts.length
-  // Enough copies to scroll a good way in either direction before the silent
-  // re-centre below; always odd, so there is a middle copy to start in.
+  // Enough copies to scroll a long way either direction before the silent
+  // re-centre; always odd, so there is a middle copy to start in.
   const copies = Math.max(3, Math.ceil(21 / n) | 1)
   const mid = Math.floor(copies / 2) * n
   const listRef = useRef<HTMLDivElement>(null)
   const [center, setCenter] = useState(mid)
+  const lastSel = useRef(mid)
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   useEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = mid * ROW
   }, [mid])
+  useEffect(() => () => { if (settle.current) clearTimeout(settle.current) }, [])
 
   const onScroll = () => {
     const el = listRef.current
     if (!el) return
-    setCenter(el.scrollTop / ROW)
-    // Once the drum stops, quietly move back into the middle copy (same act,
-    // same position on screen) so it never runs out of names.
+    const c = el.scrollTop / ROW
+    setCenter(c)
+    const i = Math.round(c)
+    if (i !== lastSel.current) { lastSel.current = i; onSelect(i - mid); tick() }
+    // Once it stops, quietly hop back into the middle copy -- same act, same
+    // place on screen -- so it never runs out of names.
     if (settle.current) clearTimeout(settle.current)
     settle.current = setTimeout(() => {
-      const i = Math.round(el.scrollTop / ROW)
-      if (i < n || i >= (copies - 1) * n) el.scrollTop = (mid + (((i % n) + n) % n)) * ROW
+      const j = Math.round(el.scrollTop / ROW)
+      if (j < n || j >= (copies - 1) * n) {
+        const k = mid + (((j % n) + n) % n)
+        lastSel.current = k
+        el.scrollTop = k * ROW
+      }
     }, 140)
   }
-  useEffect(() => () => { if (settle.current) clearTimeout(settle.current) }, [])
 
   const H = ROW * VIEW_ROWS
+  const musical = category === 'Live Music' || category === 'Jazz'
+  const caption = `${kind === 'spotify' ? 'Listen' : 'Watch'} · Pick ${musical ? 'a band' : 'an act'}`
   return (
-    <div
-      data-artist-rail
-      role="listbox"
-      aria-label={`Acts on this bill, ${DISC_NAME[kind]}`}
-      style={{
-        position: 'absolute', right: 46, top: centerY - H / 2, width: PICKER_W, height: H,
-        background: PAPER, boxShadow: '0 2px 10px rgba(0,0,0,0.45)', pointerEvents: 'auto',
-      }}
-    >
+    <div data-artist-rail style={{
+      position: 'absolute', right: 52, top: centerY - H / 2, width: WHEEL_W, height: H,
+      pointerEvents: 'none',
+    }}>
+      <div style={{
+        position: 'absolute', right: 0, bottom: '100%', marginBottom: 4,
+        fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, fontWeight: 500,
+        letterSpacing: '0.22em', textTransform: 'uppercase', color: PAPER, opacity: 0.85,
+        whiteSpace: 'nowrap',
+      }}>{caption}</div>
       <div
         ref={listRef}
         data-artist-rail
+        role="listbox"
+        aria-label={`Acts on this bill, ${DISC_NAME[kind]}`}
         onScroll={onScroll}
         style={{
           height: '100%', overflowY: 'auto', overscrollBehavior: 'contain',
-          scrollSnapType: 'y mandatory', scrollbarWidth: 'none',
+          scrollSnapType: 'y mandatory', scrollbarWidth: 'none', pointerEvents: 'auto',
           paddingTop: ROW, paddingBottom: ROW, boxSizing: 'border-box',
-          WebkitMaskImage: 'linear-gradient(to bottom, transparent 0, #000 30%, #000 70%, transparent 100%)',
-          maskImage: 'linear-gradient(to bottom, transparent 0, #000 30%, #000 70%, transparent 100%)',
         }}
       >
         {Array.from({ length: copies * n }, (_, i) => {
-          const act = acts[i % n]
-          const d = Math.abs(i - center)
+          const a = acts[i % n]
+          const d = Math.min(1, Math.abs(i - center))
+          const selected = Math.abs(i - center) < 0.5
           return (
             <a
               key={i}
               data-artist-rail
               role="option"
-              aria-selected={d < 0.5}
-              href={HREF[kind](queryFor(event, kind, act))}
+              aria-selected={selected}
+              href={href(a)}
               target="_blank"
               rel="noopener noreferrer"
-              aria-label={`Look up ${act} on ${DISC_NAME[kind]}`}
-              onClick={onPicked}
+              aria-label={selected ? `Look up ${a} on ${DISC_NAME[kind]}` : a}
+              onClick={e => {
+                if (selected) { onOpen(); return }
+                // A neighbour: bring it to the middle rather than open it.
+                e.preventDefault()
+                listRef.current?.scrollTo({ top: i * ROW, behavior: 'smooth' })
+              }}
               style={{
-                display: 'flex', alignItems: 'center', height: ROW, padding: '0 12px',
-                scrollSnapAlign: 'center', textDecoration: 'none', color: INK,
-                fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 700, fontSize: 17,
-                letterSpacing: '0.02em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                opacity: d < 0.5 ? 1 : Math.max(0.22, 1 - d * 0.55),
+                display: 'flex', alignItems: 'center', justifyContent: 'flex-end',
+                height: ROW, scrollSnapAlign: 'center', textDecoration: 'none',
+                fontFamily: '"Barlow Condensed", sans-serif', fontWeight: 800,
+                fontSize: 36 - 10 * d, lineHeight: 1, letterSpacing: '0.01em',
+                textTransform: 'uppercase', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                color: PAPER, opacity: 1 - 0.5 * d,
+                textShadow: '0 1px 6px rgba(0,0,0,0.45)',
               }}
             >
-              {act}
+              {a}
             </a>
           )
         })}
