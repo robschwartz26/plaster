@@ -81,6 +81,7 @@ Return ONLY a JSON object, no markdown, no explanation:
   "title": "event or artist name",
   "artist_name": "The single named act people are coming to see — the band, DJ, comedian, or film. Take it from anywhere on the poster, including small print, when the title does not carry it. Empty string when no one act is named (a rotating lineup, a market, a quiz, an open mic).",
   "title_kind": "performer or occasion — see below",
+  "lineup": ["every act performing this date, in billing order — see below"],
   "venue_name": "venue name exactly as shown",
   "date": "YYYY-MM-DD, use ${year} if year not shown, empty string if no date visible",
   "time": "HH:MM 24-hour format, empty string if not found",
@@ -101,6 +102,8 @@ For "title_kind" and "artist_name": a title names either an ACT or an OCCASION, 
 A tribute or celebration is an occasion, not the artist being honoured: "House of Bey: A Beyonce Celebration" is title_kind "occasion" with artist_name "" — Beyonce is not performing.
 When a promoter precedes the act ("Spend The Night Presents: Ben UFO"), artist_name is the act, "Ben UFO", never the promoter.
 
+For "lineup": every act PERFORMING this date — bands, DJs, comedians, solo musicians — in billing order, headliner first, as clean searchable names (no tour names, no "w/", no all-caps styling). Read the whole poster including small print and any supplemental images. A single-act show is a one-item list. Keep a name whole even when it contains "&" or a comma ("Earth, Wind & Fire", "Hall & Oates"). Never include the show's own name ("Classy Brassy with Clodewerks | Waffle Taco | Couch Brass" → ["Clodewerks", "Waffle Taco", "Couch Brass"]), the venue, a promoter, a host who does not perform, or a tribute's honoree. Empty list when no performer is named (a market, a quiz, a rotating night, a film screening).
+
 For "sold_out": set to true if the poster, any supplemental image, OR the event's stated details clearly indicate it is sold out — a visible stamp/badge, explicit wording like "sold out", "no tickets at the door", or "at capacity". If the description you write says it's sold out, sold_out MUST be true. Default false.`
       : `Analyze this image carefully. It may be a clean poster, or a screenshot containing a poster alongside other content (website UI, event listing text, Instagram chrome, white borders, etc).
 
@@ -109,6 +112,7 @@ Return ONLY a JSON object, no markdown, no explanation:
   "title": "event or artist name",
   "artist_name": "The single named act people are coming to see — the band, DJ, comedian, or film. Take it from anywhere on the poster, including small print, when the title does not carry it. Empty string when no one act is named (a rotating lineup, a market, a quiz, an open mic).",
   "title_kind": "performer or occasion — see below",
+  "lineup": ["every act performing this date, in billing order — see below"],
   "venue_name": "venue name exactly as shown",
   "date": "YYYY-MM-DD, use ${year} if year not shown, empty string if no date visible",
   "time": "HH:MM 24-hour format, empty string if not found",
@@ -126,6 +130,8 @@ For "title_kind" and "artist_name": a title names either an ACT or an OCCASION, 
   - "occasion": the title is a recurring night, party, market, quiz, festival or series — "House Wednesdays", "Trivia Night", "90s Dance Flashback". artist_name is still filled in when one act is named for THIS date (a resident DJ, a host), and left empty when the lineup rotates or nobody is named.
 A tribute or celebration is an occasion, not the artist being honoured: "House of Bey: A Beyonce Celebration" is title_kind "occasion" with artist_name "" — Beyonce is not performing.
 When a promoter precedes the act ("Spend The Night Presents: Ben UFO"), artist_name is the act, "Ben UFO", never the promoter.
+
+For "lineup": every act PERFORMING this date — bands, DJs, comedians, solo musicians — in billing order, headliner first, as clean searchable names (no tour names, no "w/", no all-caps styling). Read the whole poster including small print and any supplemental images. A single-act show is a one-item list. Keep a name whole even when it contains "&" or a comma ("Earth, Wind & Fire", "Hall & Oates"). Never include the show's own name ("Classy Brassy with Clodewerks | Waffle Taco | Couch Brass" → ["Clodewerks", "Waffle Taco", "Couch Brass"]), the venue, a promoter, a host who does not perform, or a tribute's honoree. Empty list when no performer is named (a market, a quiz, a rotating night, a film screening).
 
 For "sold_out": set to true if the poster, any supplemental image, OR the event's stated details clearly indicate it is sold out — a visible stamp/badge, explicit wording like "sold out", "no tickets at the door", or "at capacity". If the description you write says it's sold out, sold_out MUST be true. Default false.
 

@@ -33,7 +33,7 @@ const WALL_PAGE = 300 // events per fetch window (initial + each load-more page)
 // Slim select — ONLY the columns dbEventToWallEvent reads for wall rendering
 // (description and other long-text excluded; the 1-col info panel lazy-fetches
 // detail). Shared verbatim by the initial fetch and loadMore.
-const EVENT_SELECT = 'id, title, venue_id, starts_at, category, poster_url, fill_frame, focal_x, focal_y, poster_offset_x, poster_offset_y, view_count, like_count, sold_out, sold_out_report_count, cancelled, show_times, trending_score, recurrence_group_id, artist_name, title_kind, is_holiday, time_tbd, venues(name)'
+const EVENT_SELECT = 'id, title, venue_id, starts_at, category, poster_url, fill_frame, focal_x, focal_y, poster_offset_x, poster_offset_y, view_count, like_count, sold_out, sold_out_report_count, cancelled, show_times, trending_score, recurrence_group_id, artist_name, title_kind, lineup, is_holiday, time_tbd, venues(name)'
 
 // Wrap a filter-chip change in a View Transition so surviving posters glide to
 // their new grid slots while removed ones fade. flushSync forces React to commit
@@ -721,6 +721,29 @@ export function Wall() {
           }}
         >
           DEV: jump +2 wks
+        </button>
+      )}
+
+      {/* Lineup picker: opens the next upcoming show with 3+ acts on the bill,
+          where the Spotify/YouTube disc offers a picker instead of one search. */}
+      {import.meta.env.DEV && (
+        <button
+          onClick={async () => {
+            const { data } = await supabase
+              .from('events').select('id, lineup')
+              .eq('status', 'published').gte('starts_at', new Date().toISOString())
+              .not('lineup', 'is', null)
+              .order('starts_at', { ascending: true }).limit(300)
+            const hit = (data ?? []).find(e => (e.lineup?.length ?? 0) >= 3)
+            if (hit) navigate('/', { state: { openEventId: hit.id } })
+          }}
+          style={{
+            position: 'fixed', left: 8, bottom: 180, zIndex: 50,
+            padding: '4px 8px', border: '1px dashed var(--fg-30)', background: 'var(--bg)',
+            color: 'var(--fg-55)', fontFamily: '"Space Grotesk", sans-serif', fontSize: 11, cursor: 'pointer',
+          }}
+        >
+          DEV: lineup picker
         </button>
       )}
 

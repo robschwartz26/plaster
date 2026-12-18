@@ -113,6 +113,7 @@ export interface ExtractedEvent {
   // discs on the poster face need this -- see src/lib/searchQuery.ts.
   artist_name?: string
   title_kind?: 'performer' | 'occasion'
+  lineup?: string[]
   category: Category
   confidence: 'high' | 'medium' | 'low'
   uncertain_fields: string[]

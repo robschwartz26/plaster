@@ -32,6 +32,8 @@ interface QueryEvent {
   // these are an ANSWER and the heuristics below defer to them entirely.
   title_kind?: 'performer' | 'occasion' | null
   recurrence_group_id?: string | null
+  // Every act on the bill (migration 159), headliner first.
+  lineup?: string[] | null
 }
 
 // Strip what is about ATTENDING the show rather than the show itself. Kept
@@ -94,6 +96,10 @@ export function headliner(e: QueryEvent): string {
   // Reese), which is the whole reason the column exists.
   const named = (e.artist_name || '').trim()
   if (named) return named
+  // A one-act lineup names the act even when the title does not ("The Duke Of
+  // Cello" is Trevor Fitzpatrick).
+  const acts = actsFor(e)
+  if (acts.length === 1) return acts[0]
   let t = cleanTitle(e).replace(LEAD_IN, '')
   t = t.replace(TOUR_TAIL, '')
   t = t.replace(SUPPORT, '')
@@ -136,7 +142,7 @@ export function discsFor(e: QueryEvent): Disc[] {
   if (!KNOWN.has(cat)) return []
   const musical = cat === 'Live Music' || cat === 'Jazz' || cat === 'Classical' || cat === 'Dance'
   const event = isEventShaped(e)
-  const named = !!(e.artist_name || '').trim()
+  const named = !!(e.artist_name || '').trim() || actsFor(e).length > 0
   // A catalogue search only makes sense for something with a catalogue. Looking
   // up "Trivia Night" on Spotify returns noise -- but a club night with a named
   // resident DJ is a different case, and that DJ does have a page.
@@ -148,12 +154,21 @@ export function discsFor(e: QueryEvent): Disc[] {
   return out
 }
 
-export function spotifyQuery(e: QueryEvent): string {
-  return headliner(e)
+/**
+ * The acts a Spotify/YouTube disc can offer. Two or more means the disc opens
+ * a picker instead of searching straight away -- a shared bill has no single
+ * act, and searching the show's own name ("Classy Brassy") finds nothing.
+ */
+export function actsFor(e: QueryEvent): string[] {
+  return (e.lineup ?? []).map(a => a.trim()).filter(Boolean)
 }
 
-export function youtubeQuery(e: QueryEvent): string {
-  const h = headliner(e)
+export function spotifyQuery(e: QueryEvent, act?: string): string {
+  return act ?? headliner(e)
+}
+
+export function youtubeQuery(e: QueryEvent, act?: string): string {
+  const h = act ?? headliner(e)
   if (e.category === 'Film') return `${h} trailer`
   if (e.category === 'Comedy') return `${h} stand up`
   return h
@@ -229,6 +244,7 @@ export const HREF: Record<Disc, (q: string) => string> = {
   google: q => `https://www.google.com/search?q=${encodeURIComponent(q)}`,
 }
 
-export function queryFor(e: QueryEvent, disc: Disc): string {
-  return disc === 'spotify' ? spotifyQuery(e) : disc === 'youtube' ? youtubeQuery(e) : googleQuery(e)
+/** act: one act picked from a multi-act lineup (Spotify/YouTube only). */
+export function queryFor(e: QueryEvent, disc: Disc, act?: string): string {
+  return disc === 'spotify' ? spotifyQuery(e, act) : disc === 'youtube' ? youtubeQuery(e, act) : googleQuery(e)
 }

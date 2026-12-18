@@ -76,6 +76,9 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
   const [showPreviewModal, setShowPreviewModal] = useState(false)
   const [duplicateEvent, setDuplicateEvent] = useState<{ id: string; title: string; poster_url: string | null; starts_at: string } | null>(null)
 
+  // Every act on the bill, from the poster read; saved with the event so the
+  // media discs can offer each one. Not shown in the form, like artist_name.
+  const [lineup, setLineup] = useState<string[] | null>(null)
   const [form, setForm] = useState({ title: '', venue_id: '', venue_name_manual: '', date: '', time: '', address: '', description: '', artist_name: '', title_kind: '' as '' | 'performer' | 'occasion', category: 'Live Music' as Category, neighborhood: '', website: '', instagram: '', hours: '' })
   const [fillFrame, setFillFrame] = useState(false)
   const [soldOut, setSoldOut] = useState(false)
@@ -127,6 +130,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
       setSoldOut(result.sold_out ?? false)
       const match = findVenueMatch(venues, result.venue_name)
       const detectedNeighborhood = neighborhoodFromAddress(match?.address || result.address)
+      setLineup(Array.isArray(result.lineup) ? result.lineup : null)
       setForm({
         title: result.title,
         venue_id: match?.id ?? '',
@@ -179,6 +183,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
         const freshName = result.venue_name?.trim()
         if (freshName) setVenueMismatch(!match ? result.venue_name : null)
       }
+      if (Array.isArray(result.lineup) && result.lineup.length) setLineup(result.lineup)
       setForm(f => {
         const freshName = result.venue_name?.trim()
         let venue_id = f.venue_id
@@ -390,7 +395,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
         const confidenceMap: Record<string, number> = { high: 95, medium: 65, low: 35 }
         const aiConfidence = extracted?.confidence ? (confidenceMap[extracted.confidence] ?? null) : null
         const baseRow = {
-          venue_id, title: form.title, category: form.category, poster_url, neighborhood: nbhd, address: form.address, description: form.description, artist_name: form.artist_name || null, title_kind: form.title_kind || null, view_count: 0, like_count: 0, fill_frame: fillFrame, focal_x: focalX, focal_y: focalY, sold_out: soldOut,
+          venue_id, title: form.title, category: form.category, poster_url, neighborhood: nbhd, address: form.address, description: form.description, artist_name: form.artist_name || null, title_kind: form.title_kind || null, lineup, view_count: 0, like_count: 0, fill_frame: fillFrame, focal_x: focalX, focal_y: focalY, sold_out: soldOut,
           time_tbd: timeTbd,
           source_url: sourceUrl.trim() || null,
           ai_confidence: aiConfidence,
@@ -523,6 +528,7 @@ export function ImportForm({ staffMode = false, landInReview = false, onDone }: 
 
   const reset = () => {
     setPhase('idle'); setImageFiles([]); setImagePreviews([]); setInfoFile(null); setInfoPreview(''); setExtracted(null); setErrorMsg(''); setSuccessTitle('')
+    setLineup(null)
     setForm({ title: '', venue_id: '', venue_name_manual: '', date: '', time: '', address: '', description: '', artist_name: '', title_kind: '', category: 'Live Music' as Category, neighborhood: '', website: '', instagram: '', hours: '' })
     setUserCrop(null); setShowPreviewModal(false); setDuplicateEvent(null); setFillFrame(false); setFocalX(0.5); setFocalY(0.5); setPosterNatural(null); setReuseExistingPoster(false); setNearDuplicate(null); setVenueMismatch(null); setIsRecurring(false); setRecurrenceFrequency('weekly'); setWeekdayOrdinals(new Set()); setWeekdayDays(new Set()); setExtraDates([]); setOngoingSeries(false); setSuccessCount(1); setSoldOut(false); setSchedulePreview(''); setScheduleLoading(false); setScheduleError(''); setScheduleShots(0); setScheduleGained(0); setScheduleTotal(0); setSourceUrl(''); setFlagNote('')
   }

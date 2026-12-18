@@ -591,6 +591,7 @@ export type Database = {
           is_holiday: boolean
           is_recurring: boolean
           like_count: number
+          lineup: string[] | null
           location_lat: number | null
           location_lng: number | null
           neighborhood: string | null
@@ -638,6 +639,7 @@ export type Database = {
           is_holiday?: boolean
           is_recurring?: boolean
           like_count?: number
+          lineup?: string[] | null
           location_lat?: number | null
           location_lng?: number | null
           neighborhood?: string | null
@@ -684,6 +686,7 @@ export type Database = {
           is_holiday?: boolean
           is_recurring?: boolean
           like_count?: number
+          lineup?: string[] | null
           location_lat?: number | null
           location_lng?: number | null
           neighborhood?: string | null
@@ -790,6 +793,7 @@ export type Database = {
           extra_dates: NonNullable<Json>
           id: string
           image_url: string | null
+          lineup: string[] | null
           linked_event_id: string | null
           linked_venue_id: string | null
           raw_venue_address: string | null
@@ -800,6 +804,7 @@ export type Database = {
           starts_at: string
           status: string
           title: string
+          title_kind: string | null
         }
         ComputedFields: never
         Insert: {
@@ -813,6 +818,7 @@ export type Database = {
           extra_dates?: NonNullable<Json>
           id?: string
           image_url?: string | null
+          lineup?: string[] | null
           linked_event_id?: string | null
           linked_venue_id?: string | null
           raw_venue_address?: string | null
@@ -823,6 +829,7 @@ export type Database = {
           starts_at: string
           status?: string
           title: string
+          title_kind?: string | null
         }
         Update: {
           artist_name?: string | null
@@ -835,6 +842,7 @@ export type Database = {
           extra_dates?: NonNullable<Json>
           id?: string
           image_url?: string | null
+          lineup?: string[] | null
           linked_event_id?: string | null
           linked_venue_id?: string | null
           raw_venue_address?: string | null
@@ -845,6 +853,7 @@ export type Database = {
           starts_at?: string
           status?: string
           title?: string
+          title_kind?: string | null
         }
         Relationships: [
           {

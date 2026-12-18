@@ -322,6 +322,7 @@ interface RawEvent {
   venue_website: string  // scraped venue website (for new-venue intake pre-fill)
   artist_name: string    // clean headliner name for the media rail ('' if unknown)
   title_kind?: 'performer' | 'occasion' | null  // what the title names (clipper captures only)
+  lineup?: string[] | null  // every act on the bill, billing order (clipper captures only)
 }
 
 async function firecrawlExtract(url: string, now: number, maxOut: number): Promise<{ events: RawEvent[]; beyondHorizon: number; past: number }> {
@@ -994,6 +995,7 @@ serve(async (req) => {
           ai_confidence: typeof o.confidence === 'number' ? o.confidence : 90,
           artist_name: o.artist_name ?? null,
           title_kind: o.title_kind ?? null,
+          lineup: o.lineup ?? null,
           ...(seriesId ? { recurrence_group_id: seriesId } : {}),
         }
         const { data: ins, error: insErr } = await supabaseService.from('events')
@@ -1256,7 +1258,7 @@ serve(async (req) => {
           description: src.description, neighborhood: src.neighborhood, address: src.address,
           view_count: 0, like_count: 0, status: 'pending', sold_out: false,
           created_by: src.created_by ?? authedUser.id, source_url: sourceUrlForOccurrence(src.source_url, times[0]),
-          ai_confidence: src.ai_confidence ?? 90, artist_name: src.artist_name, title_kind: src.title_kind ?? null,
+          ai_confidence: src.ai_confidence ?? 90, artist_name: src.artist_name, title_kind: src.title_kind ?? null, lineup: src.lineup ?? null,
         }).select('id')
         if (!insErr2 && ins2?.[0]?.id) { added++; newIds.push(ins2[0].id as string); addedDates.push(pd); idx.add(key) }
       }
@@ -1393,6 +1395,7 @@ serve(async (req) => {
             raw_venue_website: ev.venue_website || null,
             artist_name: ev.artist_name?.trim() || null,
             title_kind: ev.title_kind ?? null,
+            lineup: ev.lineup ?? null,
           }).select('id').maybeSingle()
           if (orphErr) { failed++; errors.push(`${ev.title}: ${orphErr.message}`) }
           else {
@@ -1426,6 +1429,7 @@ serve(async (req) => {
           ai_confidence: 90,
           artist_name: ev.artist_name?.trim() || null,
           title_kind: ev.title_kind ?? null,
+          lineup: ev.lineup ?? null,
           show_times: ev.show_times ?? null,
         }).select('id')
         if (insErr) { failed++; errors.push(`${ev.title}: ${insErr.message}`) }
@@ -1463,7 +1467,7 @@ serve(async (req) => {
       const KEY = Deno.env.get('ANTHROPIC_API_KEY')
       if (!KEY) throw new Error('ANTHROPIC_API_KEY secret not set')
 
-      const CLIP_FIELDS = `Respond with ONLY a JSON object (no fences): {"none": false, "title": string, "date": "YYYY-MM-DD", "year_printed": boolean, "time": string ("8:00 PM" style, "" if not shown), "venue_name": string, "venue_address": string, "category": string, "description": string, "sold_out": boolean, "artist_name": string, "title_kind": "performer" or "occasion"}. category MUST be one of: ${CATEGORIES.join(', ')}. Today is ${portlandToday()}. year_printed: true ONLY if a 4-digit year is actually visible in the capture. If the year is not shown, set year_printed false and use any year in the date — the server derives the real year. If the printed year would place the event in the PAST, it is reused/stale artwork for a recurring event — use the next upcoming occurrence of that month and day instead. When BOTH a date inside poster artwork AND a date in the page's own listing text are visible, trust the LISTING date — reused poster art often carries a previous edition's date. description: 1–3 sentences using ONLY facts visible; plain prose. NEVER invent anything — empty string for anything not present. title_kind: "performer" when the title names who or what people come to see (a band, DJ, comedian, or a specific film, play, musical or ballet); "occasion" when it names a recurring night, party, market, quiz, festival, class or series. artist_name: the one act performing this date, cleaned of tour names, support acts and promoter prefixes ("Spend The Night Presents: Ben UFO" → "Ben UFO"), taken from the description when the title lacks it; "" when nobody is named or the lineup rotates. A host or organizer who is not performing is not the act, and a tribute or celebration is an occasion whose honoree is NOT performing ("House of Bey: A Beyoncé Celebration" → occasion, artist_name ""). If no real single event is identifiable, respond {"none": true}.`
+      const CLIP_FIELDS = `Respond with ONLY a JSON object (no fences): {"none": false, "title": string, "date": "YYYY-MM-DD", "year_printed": boolean, "time": string ("8:00 PM" style, "" if not shown), "venue_name": string, "venue_address": string, "category": string, "description": string, "sold_out": boolean, "artist_name": string, "title_kind": "performer" or "occasion", "lineup": string[]}. category MUST be one of: ${CATEGORIES.join(', ')}. Today is ${portlandToday()}. year_printed: true ONLY if a 4-digit year is actually visible in the capture. If the year is not shown, set year_printed false and use any year in the date — the server derives the real year. If the printed year would place the event in the PAST, it is reused/stale artwork for a recurring event — use the next upcoming occurrence of that month and day instead. When BOTH a date inside poster artwork AND a date in the page's own listing text are visible, trust the LISTING date — reused poster art often carries a previous edition's date. description: 1–3 sentences using ONLY facts visible; plain prose. NEVER invent anything — empty string for anything not present. title_kind: "performer" when the title names who or what people come to see (a band, DJ, comedian, or a specific film, play, musical or ballet); "occasion" when it names a recurring night, party, market, quiz, festival, class or series. artist_name: the one act performing this date, cleaned of tour names, support acts and promoter prefixes ("Spend The Night Presents: Ben UFO" → "Ben UFO"), taken from the description when the title lacks it; "" when nobody is named or the lineup rotates. A host or organizer who is not performing is not the act, and a tribute or celebration is an occasion whose honoree is NOT performing ("House of Bey: A Beyoncé Celebration" → occasion, artist_name ""). lineup: every act PERFORMING this date, billing order, headliner first, clean searchable names; one item for a single act; keep names with "&" or commas whole ("Earth, Wind & Fire"); never the show's own name ("Classy Brassy with Clodewerks | Waffle Taco | Couch Brass" → ["Clodewerks", "Waffle Taco", "Couch Brass"]), the venue, a promoter, a non-performing host or a tribute's honoree; [] when no performer is named. If no real single event is identifiable, respond {"none": true}.`
 
       // deno-lint-ignore no-explicit-any
       async function askClaude(content: any[]): Promise<Record<string, unknown> | null> {
@@ -1530,6 +1534,9 @@ serve(async (req) => {
           venue_website: '',
           artist_name: typeof j.artist_name === 'string' ? decodeEntities(j.artist_name).trim().slice(0, 80) : '',
           title_kind: j.title_kind === 'performer' || j.title_kind === 'occasion' ? j.title_kind : null,
+          lineup: Array.isArray(j.lineup)
+            ? [...new Set((j.lineup as unknown[]).filter((x): x is string => typeof x === 'string').map(x => decodeEntities(x).trim().slice(0, 80)).filter(Boolean))].slice(0, 20)
+            : null,
         }
       }
 
